@@ -1,0 +1,5 @@
+# Sửa tay loại hình khi bộ phân loại nhầm, rồi chạy lại riêng bước 3.
+# Loại hợp lệ: table | formula | diagram | chart | callout | photo | keep_image
+# Ví dụ:
+# fig_p057_03: diagram
+# fig_p112_01: table

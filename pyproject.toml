@@ -1,0 +1,17 @@
+[project]
+name = "pdf2md"
+version = "0.0.1"
+description = "Chuyển PDF/tài liệu sang một file Markdown (bảng HTML, công thức LaTeX, sơ đồ Mermaid)"
+requires-python = ">=3.10"
+dependencies = ["pypdf", "pyyaml"]
+
+[project.optional-dependencies]
+marker = ["marker-pdf==1.10.2"]
+office = ["markitdown"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["pdf2md"]

@@ -1,0 +1,9 @@
+# Không commit sách có bản quyền và kết quả convert
+*.pdf
+*.epub
+output/
+_logs/
+*.zip
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/

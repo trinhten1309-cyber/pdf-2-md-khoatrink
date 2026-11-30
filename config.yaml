@@ -1,0 +1,20 @@
+# Cấu hình pdf2md (xem docs/PLAN.md, mục 5)
+engine: marker              # marker | mineru | paddle (chọn sau Giai đoạn 1)
+pages_per_batch: 50
+ocr: auto                   # auto | force | off (auto: tự kiểm tra lớp chữ)
+
+figures:
+  enabled: true
+  vlm: Qwen/Qwen3-VL-8B-Instruct
+  photo_min_words: 5        # >= 5 từ trong vùng hình thì không phải ảnh chụp
+  keep_original_in_details: true
+  max_retries: 1
+
+photos: describe            # describe | drop | base64 | keep
+
+pages:
+  marker: visible           # visible | comment | off
+  show_printed_number: true
+
+input_pdf: "/kaggle/input/acca-auditing/AUDITING AND ASSURANCE 17th (sach cho Kiem toan).pdf"
+output_dir: /kaggle/working/output

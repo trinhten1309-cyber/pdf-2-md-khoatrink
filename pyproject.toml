@@ -1,17 +1,35 @@
 [project]
 name = "pdf2md"
-version = "0.0.1"
+version = "0.1.0"
 description = "Chuyển PDF/tài liệu sang một file Markdown (bảng HTML, công thức LaTeX, sơ đồ Mermaid)"
 requires-python = ">=3.10"
-dependencies = ["pypdf", "pyyaml"]
+dependencies = ["pypdf", "pyyaml", "numpy", "pillow", "lxml"]
 
 [project.optional-dependencies]
 marker = ["marker-pdf==1.10.2"]
+mineru = ["mineru[core]"]
+vlm = ["transformers>=4.57", "accelerate", "torch"]
+signals = ["opencv-python-headless", "rapidocr_onnxruntime"]
 office = ["markitdown"]
+samples = ["pypdfium2"]
+dev = ["pytest", "reportlab", "ruff"]
+
+[project.scripts]
+pdf2md = "pdf2md.__main__:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["pdf2md"]
+[tool.setuptools.packages.find]
+include = ["pdf2md*"]
+
+[tool.setuptools.package-data]
+"pdf2md.figures" = ["katex_check.js"]
+"pdf2md.figures.prompts" = ["*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120

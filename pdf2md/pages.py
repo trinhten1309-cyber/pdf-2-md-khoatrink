@@ -1,0 +1,238 @@
+"""Bước 4 – Xử lý theo trang: đọc số trang in, bỏ header/footer lặp, nối từ bị gạch nối,
+chuẩn hoá cấp tiêu đề, chèn dấu trang (quyết định 4).
+
+Thứ tự quan trọng: đọc số trang in từ header/footer TRƯỚC khi xoá chúng.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+
+from .engines.base import PAGE_MARK, PAGE_MARK_RE
+
+EDGE_LINES = 2          # số dòng đầu/cuối mỗi trang được xem là vùng header/footer
+MAX_EDGE_LEN = 120      # dòng dài hơn thế thì không phải header/footer
+
+
+@dataclass
+class Page:
+    index: int          # trang PDF, từ 0
+    text: str
+    printed: str | None = None
+
+
+def split_pages(md: str) -> list[Page]:
+    """Tách Markdown theo dấu `<!-- pdf2md:page N -->`."""
+    parts = re.split(PAGE_MARK_RE, md)
+    pages: list[Page] = []
+    if parts[0].strip():
+        pages.append(Page(-1, parts[0].strip()))
+    for i in range(1, len(parts), 2):
+        pages.append(Page(int(parts[i]), parts[i + 1].strip()))
+    return pages
+
+
+def join_pages(pages: list[Page]) -> str:
+    out = []
+    for p in pages:
+        out.append((PAGE_MARK.format(p.index) + "\n\n" + p.text) if p.index >= 0 else p.text)
+    return "\n\n".join(out).strip() + "\n"
+
+
+# ------------------------------------------------------------------ header / footer
+
+_ROMAN = r"(?=[ivxlcdm]+\b)m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})"
+_PAGE_ONLY_RE = re.compile(rf"^(?:page|trang|p\.)?\s*(\d{{1,4}}|{_ROMAN})$", re.I)
+_EDGE_NUM_RE = re.compile(rf"^(\d{{1,4}}|{_ROMAN})\s*[|•·:–—-]?\s+\S|\S\s+[|•·:–—-]?\s*(\d{{1,4}}|{_ROMAN})$", re.I)
+
+
+def _plain(line: str) -> str:
+    """Bỏ định dạng Markdown/HTML đơn giản để so sánh dòng."""
+    s = re.sub(r"<[^>]+>", " ", line)
+    s = re.sub(r"^\s*#+\s*", "", s)
+    s = re.sub(r"[*_`]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _signature(line: str) -> str:
+    """Dạng chuẩn của dòng header/footer: bỏ số trang ở đầu/cuối dòng."""
+    s = _plain(line).lower()
+    s = re.sub(rf"^(?:page\s+)?(\d{{1,4}}|{_ROMAN})\s*[|•·:–—-]?\s+", "", s, flags=re.I)
+    s = re.sub(rf"\s+[|•·:–—-]?\s*(?:page\s+)?(\d{{1,4}}|{_ROMAN})$", "", s, flags=re.I)
+    return s
+
+
+def _edge_positions(text: str) -> list[int]:
+    lines = text.splitlines()
+    nonempty = [i for i, ln in enumerate(lines) if ln.strip()]
+    pos = nonempty[:EDGE_LINES] + nonempty[-EDGE_LINES:]
+    out = []
+    for i in dict.fromkeys(pos):
+        ln = lines[i].strip()
+        # Không coi tiêu đề Markdown là header lặp: "## Activity 3.1", "## Activity 3.2"…
+        # có dạng chuẩn giống nhau nhưng là nội dung thật. (Dòng chỉ có số trang vẫn xét.)
+        if ln.startswith("#") and not is_page_number_line(ln):
+            continue
+        if len(ln) <= MAX_EDGE_LEN and not ln.startswith(("<", "|", "![", "```", "$$")) \
+                and "pdf2md:" not in ln:
+            out.append(i)
+    return out
+
+
+def is_page_number_line(line: str) -> bool:
+    return bool(_PAGE_ONLY_RE.match(_plain(line)))
+
+
+def find_repeated(pages: list[Page], min_pages: int = 3) -> set[str]:
+    """Các dòng (đã chuẩn hoá) lặp ở vùng đầu/cuối của >= min_pages trang."""
+    counts: Counter[str] = Counter()
+    for p in pages:
+        lines = p.text.splitlines()
+        sigs = {_signature(lines[i]) for i in _edge_positions(p.text)}
+        counts.update(s for s in sigs if len(s) >= 3)
+    return {s for s, c in counts.items() if c >= min_pages}
+
+
+def _roman_to_int(s: str) -> int:
+    vals = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+    total, prev = 0, 0
+    for ch in reversed(s.lower()):
+        v = vals[ch]
+        total += -v if v < prev else v
+        prev = max(prev, v)
+    return total
+
+
+def _number_in(line: str) -> str | None:
+    plain = _plain(line)
+    m = _PAGE_ONLY_RE.match(plain) or _EDGE_NUM_RE.search(plain)
+    if not m:
+        return None
+    return next(g for g in m.groups() if g)
+
+
+def detect_printed_numbers(pages: list[Page], repeated: set[str]) -> dict[int, str]:
+    """Đọc số trang in từ header/footer. Số Ả Rập được lọc theo độ lệch phổ biến nhất
+    (số in − số trang PDF), để bỏ các số nhầm (số chương, năm…)."""
+    # Mỗi trang có thể có nhiều ứng viên (vd "Chapter 3 | 57"): gom hết, dòng chỉ có số
+    # trang được ưu tiên.
+    cands: dict[int, list[tuple[str, bool]]] = {}
+    for p in pages:
+        if p.index < 0:
+            continue
+        lines = p.text.splitlines()
+        for i in _edge_positions(p.text):
+            ln = lines[i]
+            pure = is_page_number_line(ln)
+            if not (pure or _signature(ln) in repeated):
+                continue
+            num = _number_in(ln)
+            if num and not (num.isdigit() and int(num) == 0):
+                cands.setdefault(p.index, []).append((num, pure))
+    cands = {k: sorted(v, key=lambda c: not c[1]) for k, v in cands.items()}
+
+    out: dict[int, str] = {}
+    offsets = Counter(int(v) - k for k, cs in cands.items() for v in {c for c, _ in cs} if v.isdigit())
+    best = offsets.most_common(1)[0] if offsets else None
+    if best and best[1] >= 2 and best[1] >= 0.3 * len(cands):
+        for k, cs in cands.items():  # số Ả Rập khớp độ lệch phổ biến nhất
+            if any(v.isdigit() and int(v) - k == best[0] for v, _ in cs):
+                out[k] = str(k + best[0])
+    elif len(cands) < 3:
+        for k, cs in cands.items():  # quá ít trang để thống kê: chỉ tin dòng chỉ có số
+            if cs[0][1] and cs[0][0].isdigit():
+                out[k] = cs[0][0]
+    first_arabic = min(out) if out else None
+    for k, cs in cands.items():  # số La Mã cho phần đầu sách (trước trang Ả Rập đầu tiên)
+        if k in out or (first_arabic is not None and k > first_arabic):
+            continue
+        roman = next((v for v, pure in cs if pure and not v.isdigit()), None)
+        if roman and _roman_to_int(roman) > 0:
+            out[k] = roman.lower()
+    return out
+
+
+def strip_headers(pages: list[Page], repeated: set[str]) -> None:
+    """Xoá dòng header/footer lặp và dòng chỉ chứa số trang (chỉ ở vùng đầu/cuối trang)."""
+    for p in pages:
+        lines = p.text.splitlines()
+        drop = {i for i in _edge_positions(p.text)
+                if is_page_number_line(lines[i]) or _signature(lines[i]) in repeated}
+        p.text = "\n".join(ln for i, ln in enumerate(lines) if i not in drop).strip()
+
+
+# ------------------------------------------------------------------ chữ
+
+_HYPHEN_RE = re.compile(r"([A-Za-zÀ-ỹ]{2,})-\n[ \t]*([a-zà-ỹ]{2,})")
+
+
+def dehyphenate(text: str) -> str:
+    """Nối từ bị gạch nối cuối dòng: 'infor-\\nmation' → 'information'."""
+    return _HYPHEN_RE.sub(r"\1\2", text)
+
+
+def dehyphenate_across(pages: list[Page]) -> None:
+    """Nối từ bị gạch nối ở cuối trang với phần còn lại ở đầu trang sau."""
+    for a, b in zip(pages, pages[1:]):
+        m = re.search(r"([A-Za-zÀ-ỹ]{2,})-\s*$", a.text)
+        n = re.match(r"\s*([a-zà-ỹ]{2,})([.,;:!?)]*)(\s|$)", b.text)
+        if m and n:
+            a.text = a.text[:m.start()] + m.group(1) + n.group(1) + n.group(2)
+            b.text = b.text[n.end():].lstrip()
+
+
+_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$", re.M)
+
+
+def normalize_headings(md: str) -> str:
+    """Dồn cấp tiêu đề cho liên tục (vd chỉ dùng 2,3,5 → 1,2,3) và bỏ ** thừa."""
+    levels = sorted({len(m.group(1)) for m in _HEADING_RE.finditer(md)})
+    remap = {lvl: i + 1 for i, lvl in enumerate(levels)}
+
+    def sub(m: re.Match) -> str:
+        title = re.sub(r"^\*\*(.*)\*\*$", r"\1", m.group(2).strip())
+        return "#" * remap[len(m.group(1))] + " " + title
+
+    return _HEADING_RE.sub(sub, md)
+
+
+# ------------------------------------------------------------------ dấu trang
+
+def page_marker(index: int, printed: str | None, mode: str = "visible", show_printed: bool = True) -> str:
+    """Dấu trang hiện được trong Obsidian nhưng không làm rối mục lục."""
+    if mode == "off" or index < 0:
+        return ""
+    if printed and show_printed:
+        label = f"Trang {printed} (PDF p.{index + 1})"
+    else:
+        label = f"PDF p.{index + 1}"
+    if mode == "comment":
+        return f"<!-- {label} -->"
+    return f'<div align="right"><sub>— {label} —</sub></div>'
+
+
+def process_pages(pages: list[Page], strip: bool = True, printed_offset: int | None = None,
+                  body_start: int | None = None) -> None:
+    """Đọc số trang in, xoá header/footer, nối gạch nối. Sửa `pages` tại chỗ.
+
+    printed_offset/body_start (tuỳ chọn, từ config): số trang in = trang PDF (từ 1)
+    + printed_offset cho các trang từ body_start (trang PDF, từ 1) trở đi; dùng khi
+    engine không giữ lại header/footer.
+    """
+    repeated = find_repeated(pages)
+    printed = detect_printed_numbers(pages, repeated)
+    if printed_offset is not None:
+        start = (body_start or 1) - 1
+        for p in pages:
+            if p.index >= start and p.index not in printed:
+                n = p.index + 1 + printed_offset
+                if n > 0:
+                    printed[p.index] = str(n)
+    for p in pages:
+        p.printed = printed.get(p.index)
+    if strip:
+        strip_headers(pages, repeated)
+    for p in pages:
+        p.text = dehyphenate(p.text)
+    dehyphenate_across(pages)

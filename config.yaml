@@ -1,20 +1,32 @@
-# Cấu hình pdf2md (xem docs/PLAN.md, mục 5)
+# Cấu hình pdf2md (xem docs/PLAN.md, mục 5). Mọi khoá thiếu lấy mặc định trong pdf2md/config.py.
 engine: marker              # marker | mineru | paddle (chọn sau Giai đoạn 1)
+engine_options: {}          # vd marker: {extra_args: ["--disable_multiprocessing"]}
 pages_per_batch: 50
 ocr: auto                   # auto | force | off (auto: tự kiểm tra lớp chữ)
+gpus: auto                  # auto | 0 (CPU) | 1 | 2 — số GPU chạy batch song song
+time_budget_hours: null     # Kaggle: ~11 (phiên tối đa ~12 giờ), để kịp đóng gói kết quả
 
 figures:
   enabled: true
-  vlm: Qwen/Qwen3-VL-8B-Instruct
-  photo_min_words: 5        # >= 5 từ trong vùng hình thì không phải ảnh chụp
+  vlm: Qwen/Qwen3-VL-8B-Instruct   # Colab 1× T4: Qwen/Qwen3-VL-4B-Instruct
+  vlm_dtype: float16               # T4 không có bf16 thật
+  photo_min_words: 5               # >= 5 từ trong vùng hình thì không phải ảnh chụp
+  photo_thresholds: {}             # chỉnh ở Giai đoạn 2 (tools/eval_figures.py --tune)
+  missing_signal: disagree         # tín hiệu không đo được: disagree (an toàn) | abstain
   keep_original_in_details: true
   max_retries: 1
+  context_chars: 500
 
 photos: describe            # describe | drop | base64 | keep
 
 pages:
   marker: visible           # visible | comment | off
   show_printed_number: true
+  strip_headers: true
+  printed_offset: null      # dự phòng nếu không đọc được số in: số in = trang PDF + offset
+  body_start: null          # trang PDF (từ 1) bắt đầu áp dụng printed_offset
 
 input_pdf: "/kaggle/input/acca-auditing/AUDITING AND ASSURANCE 17th (sach cho Kiem toan).pdf"
 output_dir: /kaggle/working/output
+book_name: null             # mặc định = tên file đầu vào
+overrides: overrides.yaml

@@ -1,0 +1,87 @@
+"""Đọc config.yaml, gộp với giá trị mặc định (xem docs/PLAN.md, mục 5)."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULTS: dict[str, Any] = {
+    "engine": "marker",
+    "pages_per_batch": 50,
+    "ocr": "auto",                      # auto | force | off
+    "gpus": "auto",                     # auto | 0 | 1 | 2 ... (số GPU chạy song song)
+    "time_budget_hours": None,          # vd 11 trên Kaggle (phiên tối đa ~12 giờ)
+    "engine_options": {},               # tuỳ chọn riêng của engine (xem pdf2md/engines/*.py)
+    "figures": {
+        "enabled": True,
+        "vlm": "Qwen/Qwen3-VL-8B-Instruct",
+        "vlm_dtype": "float16",         # T4 không có bf16 thật
+        "photo_min_words": 5,
+        "photo_thresholds": {},         # đè PHOTO_THRESHOLDS trong figures/signals.py (chỉnh ở Giai đoạn 2)
+        "keep_original_in_details": True,
+        "max_retries": 1,
+        "context_chars": 500,
+        "missing_signal": "disagree",   # disagree | abstain: tín hiệu không đo được thì tính thế nào
+    },
+    "photos": "describe",               # describe | drop | base64 | keep
+    "pages": {
+        "marker": "visible",            # visible | comment | off
+        "show_printed_number": True,
+        "strip_headers": True,
+        "printed_offset": None,         # dự phòng: số in = trang PDF + offset (khi engine bỏ header/footer)
+        "body_start": None,             # trang PDF (từ 1) bắt đầu áp dụng printed_offset
+    },
+    "input_pdf": None,
+    "output_dir": "output",
+    "book_name": None,                  # mặc định = tên file đầu vào
+    "overrides": "overrides.yaml",
+}
+
+
+def _deep_merge(base: dict, extra: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in (extra or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_config(path: str | Path | None = None, **overrides: Any) -> dict:
+    """Đọc file YAML (nếu có) rồi đè thêm các tham số truyền vào."""
+    data: dict = {}
+    if path is not None and Path(path).exists():
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    cfg = _deep_merge(DEFAULTS, data)
+    cfg = _deep_merge(cfg, {k: v for k, v in overrides.items() if v is not None})
+    _validate(cfg)
+    return cfg
+
+
+def _validate(cfg: dict) -> None:
+    if cfg["ocr"] not in {"auto", "force", "off"}:
+        raise ValueError(f"ocr phải là auto|force|off, nhận được {cfg['ocr']!r}")
+    if cfg["photos"] not in {"describe", "drop", "base64", "keep"}:
+        raise ValueError(f"photos phải là describe|drop|base64|keep, nhận được {cfg['photos']!r}")
+    if cfg["pages"]["marker"] not in {"visible", "comment", "off"}:
+        raise ValueError("pages.marker phải là visible|comment|off")
+    if cfg["figures"]["missing_signal"] not in {"disagree", "abstain"}:
+        raise ValueError("figures.missing_signal phải là disagree|abstain")
+    if int(cfg["pages_per_batch"]) < 1:
+        raise ValueError("pages_per_batch phải >= 1")
+
+
+def load_overrides(path: str | Path | None) -> dict[str, str]:
+    """overrides.yaml: {fig_id: loại}. File không có thì trả {}."""
+    if not path or not Path(path).exists():
+        return {}
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    from .figures.types import VALID_OVERRIDES
+
+    bad = {k: v for k, v in data.items() if v not in VALID_OVERRIDES}
+    if bad:
+        raise ValueError(f"overrides.yaml có loại không hợp lệ: {bad}. Hợp lệ: {sorted(VALID_OVERRIDES)}")
+    return {str(k): str(v) for k, v in data.items()}

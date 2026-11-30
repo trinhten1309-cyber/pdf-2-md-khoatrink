@@ -275,3 +275,35 @@ Thứ tự này cố ý **đo trước, xây sau**. Giai đoạn 1 và 2 trả l
 3. Chạy xong Marker 1.10.2 cho sách Kiểm toán. Đây là đường cơ sở để so sánh.
 4. Chọn 30 trang mẫu (Giai đoạn 0).
 5. Viết notebook Kaggle cho Giai đoạn 1 (so sánh engine) và Giai đoạn 2 (phân loại và chuyển đổi hình).
+
+## 9. Tiến độ triển khai
+
+### Đã xong (code + test trên CPU)
+
+| Bước / giai đoạn | Mã nguồn | Ghi chú |
+|---|---|---|
+| 0. Router | `pdf2md/router.py`, `pdf2md/office.py` | Kiểm tra lớp chữ bằng `pypdf` trên 10 trang ngẫu nhiên, có chấm "chữ rác". Office/EPUB qua Pandoc hoặc MarkItDown, ảnh nhúng cũng đi qua bước 3 |
+| 1. Chia batch | `pdf2md/batching.py` | Thư mục `.partial` + file `DONE` (không nhận nhầm batch dở dang), log `_logs/`, N GPU chạy xen kẽ, `time_budget_hours` để kịp lưu trước khi Kaggle ngắt phiên |
+| 2. Engine | `pdf2md/engines/` | Marker 1.10.2, MinerU (pipeline), PaddleOCR-VL. Mọi engine ra cùng định dạng: `batch.md` (dấu trang chung) + `images/` + `blocks.json` |
+| 3a. Phân loại hình | `pdf2md/figures/signals.py`, `classify.py` | Đủ 4 lớp tín hiệu. Tín hiệu không đo được mặc định tính là **phản đối** gán ảnh chụp (`missing_signal: disagree`) |
+| 3b–3e. Chuyển hình | `pdf2md/figures/convert.py`, `prompts/`, `vlm.py`, `validate.py` | Prompt riêng cho từng loại. Kiểm tra bằng lxml, mermaid-cli, KaTeX (hoặc bản cơ bản nếu thiếu). Thử lại 1 lần, vẫn lỗi thì giữ ảnh. Lưu kết quả từng hình để chạy tiếp; `overrides.yaml` chỉ xử lý lại hình bị sửa |
+| 4. Gộp + trang | `pdf2md/merge.py`, `pdf2md/pages.py` | Đọc số trang in từ header/footer (lọc theo độ lệch phổ biến nhất, hỗ trợ số La Mã) **trước khi** xoá header/footer lặp. Nối từ bị gạch nối, chuẩn hoá cấp tiêu đề, dấu trang `visible/comment/off` |
+| 5. Báo cáo | `pdf2md/report.py`, `pipeline.make_zip` | `report.html` có lưới "Ảnh đã mô tả bằng chữ", danh sách hình lỗi, bảng mọi hình kèm tín hiệu |
+| Giai đoạn 0 | `pdf2md/tools/samples.py`, `samples/` | `suggest` gợi ý trang theo đặc trưng ảnh (lưới ảnh nhỏ), `extract` trích PDF mẫu + `sample_map.json` |
+| Giai đoạn 1 | `pdf2md/tools/compare.py`, `notebooks/kaggle_phase1_engines.ipynb` | Giây/trang, tiêu đề theo cấp, bảng, công thức, hình, chấm theo `samples/checklist.yaml`, độ giống chữ với `samples/reference/` |
+| Giai đoạn 2 | `pdf2md/tools/eval_figures.py`, `notebooks/kaggle_phase2_figures.ipynb` | Kiểm tra fp16 trên T4, tạo file nhãn mẫu, đếm nhầm nguy hiểm (phải bằng 0), dò lại ngưỡng từ tín hiệu đã lưu, không cần chạy lại VLM |
+| Giai đoạn 4 | `pdf2md/pipeline.py`, `notebooks/kaggle_run.ipynb`, `colab_run.ipynb` | Save & Run All. Chạy tiếp từ output của version trước (`RESUME_FROM`) |
+
+### Thay đổi so với bản kế hoạch ban đầu
+
+- **Marker giữ lại header/footer** (`keep_pageheader_in_output`, `keep_pagefooter_in_output`) để `pages.py` đọc được số trang in, sau đó tự xoá. Nếu engine vẫn bỏ mất số trang: đặt `pages.printed_offset` và `pages.body_start` trong `config.yaml`.
+- **Đếm chữ trong hình (tín hiệu 2):** Marker không trả chữ nằm trong vùng hình, nên dùng RapidOCR (CPU) hoặc Tesseract để đếm. Không có công cụ nào thì tín hiệu này "không đo được", và hình **không** bị gán ảnh chụp.
+- **Đường kẻ (tín hiệu 3)** đo trên biên ảnh thay vì vùng mực, để mảng tối lớn trong ảnh chụp không bị tính là đường kẻ.
+- Dòng tiêu đề Markdown không bao giờ bị coi là header lặp (tránh xoá nhầm kiểu "Activity 3.1", "Activity 3.2").
+
+### Việc còn lại (cần GPU hoặc PDF thật, làm trên Kaggle)
+
+1. Giai đoạn 0: chạy `samples suggest` trên sách, chọn khoảng 30 trang, điền `samples/README.md` và `samples/checklist.yaml`.
+2. Giai đoạn 1: chạy `kaggle_phase1_engines.ipynb` với 3 engine. **Kiểm chứng adapter MinerU và PaddleOCR-VL**, vì API hai engine này đổi nhanh và adapter được viết theo tài liệu, chưa chạy thật. Chọn engine chính.
+3. Giai đoạn 2: chạy `kaggle_phase2_figures.ipynb`, gán nhãn `samples/figure_labels.yaml`, dò ngưỡng, chọn 8B hay 4B. Sửa prompt trong `pdf2md/figures/prompts/` nếu chất lượng chưa đạt.
+4. Giai đoạn 3 và 6: soát `report.html` trên sách thật rồi tinh chỉnh.

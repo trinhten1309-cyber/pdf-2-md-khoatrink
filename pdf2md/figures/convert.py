@@ -1,0 +1,172 @@
+"""Bước 3 – Phân loại (3a), chuyển đổi (3b), kiểm tra (3c), thử lại / giữ ảnh (3d),
+ảnh chụp (3e).
+
+Kết quả mỗi hình lưu ngay vào `_work/figures/results/<ID>.json`, nên phiên bị ngắt
+thì chạy lại chỉ xử lý các hình còn thiếu. Sửa `overrides.yaml` rồi chạy lại bước
+này: hình nào có loại ghi đè khác với kết quả đã lưu sẽ được xử lý lại.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Callable
+
+from . import prompts
+from .classify import ask_checklist, classify
+from .signals import WordCounter, count_words, image_features
+from .types import (CONVERTED, DESCRIBED, FAILED, FORMULA, KEEP, KEPT, PHOTO,
+                    Figure, FigureResult)
+from .validate import MERMAID_TYPES, validate
+from .vlm import extract_code
+
+LANG_TO_FORMAT = {"html": "html", "mermaid": "mermaid", "latex": "latex", "tex": "latex",
+                  "math": "latex", "markdown": "callout", "md": "callout"}
+MAX_TOKENS = {"table": 4096, "chart": 3072, "diagram": 3072, "formula": 1024, "callout": 2048}
+
+
+def guess_format(lang: str, code: str, kind: str) -> str:
+    if lang in LANG_TO_FORMAT:
+        return LANG_TO_FORMAT[lang]
+    s = code.lstrip()
+    if s.startswith("<"):
+        return "html"
+    if s.startswith(MERMAID_TYPES):
+        return "mermaid"
+    if s.startswith(">"):
+        return "callout"
+    if kind == FORMULA:
+        return "latex"
+    return "html"
+
+
+def results_dir(work_dir: Path) -> Path:
+    return work_dir / "figures" / "results"
+
+
+def load_results(work_dir: Path) -> dict[str, FigureResult]:
+    out = {}
+    d = results_dir(work_dir)
+    if d.exists():
+        for p in d.glob("*.json"):
+            out[p.stem] = FigureResult(**json.loads(p.read_text(encoding="utf-8")))
+    return out
+
+
+def save_result(work_dir: Path, res: FigureResult) -> None:
+    d = results_dir(work_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{res.id}.json.tmp"
+    tmp.write_text(json.dumps(res.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(d / f"{res.id}.json")
+
+
+def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int,
+                       res: FigureResult) -> None:
+    """3b–3d: gọi VLM theo prompt của loại hình, kiểm tra, thử lại khi lỗi."""
+    label = fig.printed_page or f"PDF {fig.page + 1}"
+    original = prompts.render(kind, page=label, context_before=fig.context_before,
+                              context_after=fig.context_after)
+    prompt = original
+    for attempt in range(max_retries + 1):
+        res.attempts = attempt + 1
+        answer = vlm.ask(image, prompt, max_new_tokens=MAX_TOKENS.get(kind, 2048))
+        lang, code = extract_code(answer)
+        fmt = guess_format(lang, code, kind)
+        ok, err, method = validate(fmt, code, kind)
+        res.signals.setdefault("validators", []).append(method)
+        if ok:
+            res.status, res.output, res.format = CONVERTED, code, fmt
+            return
+        res.errors.append(f"lần {attempt + 1} ({fmt}): {err}")
+        prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
+    res.status = FAILED  # 3d: vẫn lỗi thì GIỮ ẢNH
+
+
+def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
+                   override: str | None, word_counter: WordCounter | None) -> FigureResult:
+    fcfg = cfg.get("figures", {})
+    image = str(output_dir / fig.image)
+    res = FigureResult(id=fig.id, kind=KEEP, status=KEPT)
+
+    if override:
+        res.kind, res.source = override, "override"
+    else:
+        try:
+            feats = image_features(image)
+        except Exception as exc:  # noqa: BLE001
+            feats = None
+            res.errors.append(f"không tính được đặc trưng ảnh: {exc}")
+        words = fig.words if fig.words is not None else count_words(fig.text)
+        if words is None and word_counter is not None:
+            words = word_counter(image)
+        checklist = None
+        if fig.engine_type.lower() not in ("table", "equation", "formula", "form"):
+            checklist, raw = ask_checklist(get_vlm(), image)
+            if checklist is None:
+                res.errors.append(f"VLM trả lời checklist sai định dạng: {raw[:200]!r}")
+        thresholds = fcfg.get("photo_thresholds") or {}
+        c = classify(fig.engine_type, words, feats, checklist,
+                     min_words=int(fcfg.get("photo_min_words", 5)),
+                     missing_signal=fcfg.get("missing_signal", "disagree"), thresholds=thresholds)
+        res.kind, res.signals = c.kind, c.to_dict()
+
+    if res.kind == KEEP:
+        res.status = KEPT
+    elif res.kind == PHOTO:
+        if cfg.get("photos", "describe") == "describe":
+            label = fig.printed_page or f"PDF {fig.page + 1}"
+            desc = get_vlm().ask(image, prompts.render(
+                "photo", page=label, context_before=fig.context_before,
+                context_after=fig.context_after), max_new_tokens=256)
+            lang, desc = extract_code(desc)
+            res.status, res.output, res.format = DESCRIBED, desc.strip(), "text"
+        else:
+            res.status = KEPT
+    else:
+        convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res)
+    return res
+
+
+def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg: dict,
+                    vlm_factory: Callable[[], object], overrides: dict[str, str] | None = None,
+                    only: set[str] | None = None, force: bool = False,
+                    word_counter: WordCounter | None = None,
+                    deadline: float | None = None) -> dict[str, FigureResult]:
+    overrides = overrides or {}
+    results = load_results(work_dir)
+    vlm_box: list = []
+
+    def get_vlm():
+        if not vlm_box:
+            print("Đang nạp VLM…", flush=True)
+            vlm_box.append(vlm_factory())
+        return vlm_box[0]
+
+    todo = []
+    for fig in figures:
+        if only and fig.id not in only:
+            continue
+        cached = results.get(fig.id)
+        ov = overrides.get(fig.id)
+        stale = cached is None or force or (ov is not None and (cached.source != "override" or cached.kind != ov)) \
+            or (ov is None and cached.source == "override")
+        if stale:
+            todo.append(fig)
+    print(f"Hình: {len(figures)} tổng, {len(todo)} cần xử lý", flush=True)
+    t0 = time.time()
+    for i, fig in enumerate(todo, 1):
+        if deadline is not None and time.time() > deadline:
+            print(f"Hết thời gian cho phép: dừng ở {i - 1}/{len(todo)} hình. Chạy lại để làm tiếp.", flush=True)
+            break
+        try:
+            res = process_figure(fig, output_dir, cfg, get_vlm, overrides.get(fig.id), word_counter)
+        except Exception as exc:  # noqa: BLE001 - lỗi một hình không dừng cả sách
+            res = FigureResult(id=fig.id, kind=KEEP, status=FAILED, errors=[f"lỗi: {exc!r}"])
+        save_result(work_dir, res)
+        results[fig.id] = res
+        if i % 10 == 0 or i == len(todo):
+            rate = (time.time() - t0) / i
+            print(f"  {i}/{len(todo)} hình, {rate:.1f}s/hình, còn ~{rate * (len(todo) - i) / 60:.0f} phút",
+                  flush=True)
+    return results

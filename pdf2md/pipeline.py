@@ -1,0 +1,125 @@
+"""Ghép các bước 0–5 (PLAN mục 4)."""
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from pathlib import Path
+
+from .batching import done_batch_dirs, plan_batches, run_batches
+from .config import load_overrides
+from .engines import get_engine
+from .figures.convert import load_results, process_figures
+from .merge import collect, load_figures, render
+from .report import build_report, write_summary_json
+from .router import route
+
+
+def paths(cfg: dict) -> tuple[Path, Path, str]:
+    src = Path(cfg["input_pdf"]) if cfg.get("input_pdf") else None
+    output_dir = Path(cfg["output_dir"])
+    name = cfg.get("book_name") or (src.stem if src else "book")
+    return output_dir, output_dir / "_work", name
+
+
+_START = time.time()
+
+
+def deadline(cfg: dict) -> float | None:
+    """time_budget_hours: thời gian tối đa tính từ lúc nạp module (≈ đầu phiên)."""
+    hours = cfg.get("time_budget_hours")
+    return _START + float(hours) * 3600 if hours else None
+
+
+def default_vlm_factory(cfg: dict):
+    fcfg = cfg["figures"]
+
+    def make():
+        from .figures.vlm import QwenVL
+        return QwenVL(fcfg["vlm"], dtype=fcfg.get("vlm_dtype", "float16"))
+    return make
+
+
+def step_ocr(cfg: dict, pages: list[int] | None = None) -> list[dict]:
+    """Bước 0–2: router + chia batch + engine. Trả kết quả từng batch."""
+    src = Path(cfg["input_pdf"])
+    output_dir, work, _ = paths(cfg)
+    decision = route(src, cfg["ocr"])
+    print(f"Router: {decision.reason}", flush=True)
+    if decision.kind == "office":
+        from .office import convert_office
+        bdir = work / "batches" / "batch001_office"
+        if bdir.exists():
+            shutil.rmtree(bdir)
+        convert_office(src, bdir)
+        return [{"batch": bdir.name, "status": "done", "seconds": 0.0}]
+    engine = get_engine(cfg["engine"], **(cfg.get("engine_options") or {}))
+    batches = plan_batches(decision.total_pages, int(cfg["pages_per_batch"]), pages)
+    print(f"Engine {engine.name}: {decision.total_pages} trang → {len(batches)} batch", flush=True)
+    runs = run_batches(engine, src, batches, work, decision.force_ocr, cfg.get("gpus", "auto"),
+                       deadline(cfg))
+    (work / "batch_runs.json").write_text(json.dumps(runs, ensure_ascii=False, indent=1), encoding="utf-8")
+    deferred = [r for r in runs if r["status"] == "deferred"]
+    if deferred:
+        print(f"Hết thời gian: còn {len(deferred)} batch chưa chạy. Lưu kết quả rồi chạy phiên mới để làm tiếp.",
+              flush=True)
+    errs = [r for r in runs if r["status"] == "error"]
+    if errs:
+        print(f"CẢNH BÁO: {len(errs)} batch lỗi: {[r['batch'] for r in errs]}. "
+              f"Chạy lại sẽ chỉ làm các batch chưa xong. Log ở {work / '_logs'}", flush=True)
+    return runs
+
+
+def step_collect(cfg: dict):
+    output_dir, work, _ = paths(cfg)
+    batch_dirs = done_batch_dirs(work)
+    if not batch_dirs:
+        raise SystemExit(f"Chưa có batch nào xong trong {work / 'batches'}")
+    figures = collect(batch_dirs, output_dir, work, cfg)
+    print(f"Gộp {len(batch_dirs)} batch, {len(figures)} hình", flush=True)
+    return figures
+
+
+def step_figures(cfg: dict, vlm_factory=None, only: set[str] | None = None, force: bool = False):
+    output_dir, work, _ = paths(cfg)
+    figures = load_figures(work)
+    if not cfg["figures"]["enabled"]:
+        return {}
+    from .figures.signals import WordCounter
+    counter = WordCounter()
+    print(f"Đếm chữ trong hình bằng: {counter.backend or 'không có (tín hiệu 2 = không đo được)'}", flush=True)
+    return process_figures(figures, output_dir, work, cfg, vlm_factory or default_vlm_factory(cfg),
+                           overrides=load_overrides(cfg.get("overrides")), only=only, force=force,
+                           word_counter=counter, deadline=deadline(cfg))
+
+
+def step_render(cfg: dict) -> tuple[Path, Path]:
+    output_dir, work, name = paths(cfg)
+    results = load_results(work) if cfg["figures"]["enabled"] else {}
+    book = render(work, output_dir, cfg, results, name)
+    figures = load_figures(work)
+    runs_file = work / "batch_runs.json"
+    runs = json.loads(runs_file.read_text(encoding="utf-8")) if runs_file.exists() else None
+    report = build_report(figures, results, output_dir / "report.html", name, runs)
+    write_summary_json(figures, results, work / "figures_summary.json")
+    print(f"Xong: {book}\nBáo cáo: {report}", flush=True)
+    return book, report
+
+
+def run_all(cfg: dict, vlm_factory=None, pages: list[int] | None = None) -> tuple[Path, Path]:
+    step_ocr(cfg, pages)
+    step_collect(cfg)
+    step_figures(cfg, vlm_factory)
+    return step_render(cfg)
+
+
+def make_zip(cfg: dict, include_work: bool = False) -> Path:
+    """Nén kết quả để tải về từ Kaggle (/kaggle/working)."""
+    output_dir, work, name = paths(cfg)
+    tmp = output_dir.parent / f"{name}__zip"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    shutil.copytree(output_dir, tmp, ignore=None if include_work else shutil.ignore_patterns("_work"))
+    archive = shutil.make_archive(str(output_dir.parent / name), "zip", tmp)
+    shutil.rmtree(tmp)
+    return Path(archive)

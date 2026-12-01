@@ -1,0 +1,86 @@
+from pdf2md.pages import (Page, dehyphenate, dehyphenate_across, detect_printed_numbers, find_repeated,
+                          is_page_number_line, normalize_headings, page_marker, process_pages,
+                          split_pages)
+
+
+def book_pages(n=8, offset=-6):
+    pages = []
+    for i in range(10, 10 + n):
+        top = f"{i + 1 + offset} | Chapter 3 Audit planning" if i % 2 else f"Audit planning | {i + 1 + offset}"
+        pages.append(Page(i, f"{top}\n\n## Heading {i}\n\nBody of page {i}.\n\nACCA Study Text"))
+    return pages
+
+
+def test_split_pages():
+    md = "<!-- pdf2md:page 3 -->\n\nA\n\n<!-- pdf2md:page 4 -->\n\nB\n"
+    ps = split_pages(md)
+    assert [(p.index, p.text) for p in ps] == [(3, "A"), (4, "B")]
+    assert split_pages("no marks")[0].index == -1
+
+
+def test_page_number_lines():
+    assert is_page_number_line("57")
+    assert is_page_number_line("**xii**")
+    assert is_page_number_line("Page 12")
+    assert not is_page_number_line("Audit risk 2023 update")
+
+
+def test_detect_and_strip():
+    pages = book_pages()
+    rep = find_repeated(pages)
+    assert "acca study text" in rep and "audit planning" in rep
+    nums = detect_printed_numbers(pages, rep)
+    assert nums == {i: str(i + 1 - 6) for i in range(10, 18)}
+    process_pages(pages)
+    assert all("Study Text" not in p.text and "Audit planning |" not in p.text for p in pages)
+    assert pages[0].printed == "5"
+    assert "## Heading 10" in pages[0].text
+
+
+def test_offset_filter_rejects_noise():
+    pages = book_pages()
+    pages[3].text = pages[3].text.replace("ACCA Study Text", "2019")  # năm, không phải số trang
+    nums = detect_printed_numbers(pages, find_repeated(pages))
+    assert nums[13] == "8"
+
+
+def test_printed_offset_fallback():
+    words = ["alpha", "beta", "gamma", "delta", "epsilon"]
+    pages = [Page(i, f"Plain body about {w}.") for i, w in enumerate(words)]
+    process_pages(pages, printed_offset=-2, body_start=3)
+    assert [p.printed for p in pages] == [None, None, "1", "2", "3"]
+
+
+def test_dehyphenate():
+    assert dehyphenate("audit infor-\nmation is") == "audit information is"
+    assert dehyphenate("cost-\nBenefit") == "cost-\nBenefit"
+    a, b = Page(1, "the infor-"), Page(2, "mation, then more")
+    dehyphenate_across([a, b])
+    assert a.text == "the information," and b.text == "then more"
+
+
+def test_normalize_headings():
+    md = "## A\n\ntext\n\n#### **B**\n\n##### C ##"
+    assert normalize_headings(md) == "# A\n\ntext\n\n## B\n\n### C"
+
+
+def test_page_marker():
+    assert page_marker(62, "57") == '<div align="right"><sub>— Trang 57 (PDF p.63) —</sub></div>'
+    assert page_marker(62, None) == '<div align="right"><sub>— PDF p.63 —</sub></div>'
+    assert page_marker(62, "57", "comment") == "<!-- Trang 57 (PDF p.63) -->"
+    assert page_marker(62, "57", "off") == ""
+
+
+def test_chapter_number_is_not_page_number():
+    # "Chapter 1" lặp ở header trên mọi trang; số trang thật ở footer
+    pages = [Page(i, f"Book | Chapter 1\n\nBody {w}.\n\n{i + 1 - 2}")
+             for i, w in zip(range(2, 8), ["a", "b", "c", "d", "e", "f"])]
+    nums = detect_printed_numbers(pages, find_repeated(pages))
+    assert nums == {i: str(i - 1) for i in range(2, 8)}
+
+
+def test_roman_front_matter():
+    pages = [Page(0, "Preface\n\nSome words.\n\nxi"), Page(1, "Contents\n\nMore words.\n\nxii")] + \
+            [Page(i, f"Body {w}\n\n{i - 1}") for i, w in zip(range(2, 6), "abcd")]
+    nums = detect_printed_numbers(pages, find_repeated(pages))
+    assert nums == {0: "xi", 1: "xii", 2: "1", 3: "2", 4: "3", 5: "4"}

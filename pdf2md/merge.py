@@ -1,0 +1,162 @@
+"""Bước 4 – Gộp các batch, và bước dựng file .md cuối cùng.
+
+collect():  gộp batch → `_work/book_raw.md` (hình thay bằng `<!-- pdf2md:figure ID -->`,
+            còn giữ dấu trang thô), `_work/figures.json`, `_work/pages.json`,
+            ảnh chép vào `<output>/assets/<ID>.<ext>`.
+render():   thay dấu hình bằng kết quả bước 3 và dấu trang bằng nhãn hiển thị → `<book>.md`.
+
+Logic đổi tên ảnh để không trùng giữa các batch lấy từ legacy/merge_marker_batches.py,
+nhưng tên mới là ID hình (fig_p057_03) nên ổn định giữa các lần chạy.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from dataclasses import asdict
+from pathlib import Path
+
+from .engines.base import PAGE_MARK_RE, read_blocks
+from .figures.types import CONVERTED, DESCRIBED, PHOTO, Figure, FigureResult
+from .pages import Page, join_pages, normalize_headings, page_marker, process_pages, split_pages
+from .photos import details_block, image_link, render_photo
+
+FIG_TOKEN = "<!-- pdf2md:figure {} -->"
+FIG_TOKEN_RE = re.compile(r"<!-- pdf2md:figure (\S+) -->")
+MD_IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+
+
+def _fig_id(page: int, k: int) -> str:
+    return f"fig_p{page + 1:03d}_{k:02d}"
+
+
+def _plain_context(text: str) -> str:
+    text = FIG_TOKEN_RE.sub(" ", text)
+    text = re.sub(PAGE_MARK_RE, " ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict) -> list[Figure]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    assets = output_dir / "assets"
+    assets.mkdir(exist_ok=True)
+
+    pages: list[Page] = []
+    page_batch: list[Path] = []
+    blocks_by_img: dict[tuple[Path, str], object] = {}
+    for bdir in batch_dirs:
+        for b in read_blocks(bdir):
+            blocks_by_img[(bdir, Path(b.image_path).name)] = b
+        for p in split_pages((bdir / "batch.md").read_text(encoding="utf-8")):
+            pages.append(p)
+            page_batch.append(bdir)
+
+    pcfg = cfg.get("pages", {})
+    process_pages(pages, strip=pcfg.get("strip_headers", True),
+                  printed_offset=pcfg.get("printed_offset"), body_start=pcfg.get("body_start"))
+
+    figures: list[Figure] = []
+    for p, bdir in zip(pages, page_batch):
+        k = 0
+
+        def repl(m: re.Match) -> str:
+            nonlocal k
+            name = Path(m.group(2)).name
+            src = bdir / "images" / name
+            if not src.exists():
+                return m.group(0)  # ảnh ngoài (URL…) thì giữ nguyên
+            k += 1
+            page = max(p.index, 0)
+            fid = _fig_id(page, k)
+            while any(f.id == fid for f in figures):  # trang -1 (office) hoặc trùng
+                k += 1
+                fid = _fig_id(page, k)
+            dst = assets / f"{fid}{src.suffix.lower()}"
+            shutil.copy2(src, dst)
+            blk = blocks_by_img.get((bdir, name))
+            figures.append(Figure(
+                id=fid, page=page, engine_type=getattr(blk, "type", "Picture"),
+                image=f"assets/{dst.name}", words=getattr(blk, "words", None),
+                text=getattr(blk, "text", None), printed_page=p.printed))
+            return "\n\n" + FIG_TOKEN.format(fid) + "\n\n"
+
+        p.text = MD_IMG_RE.sub(repl, p.text)
+
+    raw = normalize_headings(join_pages(pages))
+    raw = re.sub(r"\n{3,}", "\n\n", raw)
+
+    n_ctx = int(cfg.get("figures", {}).get("context_chars", 500))
+    by_id = {f.id: f for f in figures}
+    for m in FIG_TOKEN_RE.finditer(raw):
+        f = by_id[m.group(1)]
+        f.context_before = _plain_context(raw[max(0, m.start() - 4 * n_ctx):m.start()])[-n_ctx:]
+        f.context_after = _plain_context(raw[m.end():m.end() + 4 * n_ctx])[:n_ctx]
+
+    (work_dir / "book_raw.md").write_text(raw, encoding="utf-8")
+    (work_dir / "figures.json").write_text(
+        json.dumps([asdict(f) for f in figures], ensure_ascii=False, indent=1), encoding="utf-8")
+    (work_dir / "pages.json").write_text(
+        json.dumps({str(p.index): p.printed for p in pages}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return figures
+
+
+def load_figures(work_dir: Path) -> list[Figure]:
+    path = work_dir / "figures.json"
+    if not path.exists():
+        return []
+    return [Figure(**d) for d in json.loads(path.read_text(encoding="utf-8"))]
+
+
+def page_label(fig: Figure) -> str:
+    return f"trang {fig.printed_page}" if fig.printed_page else f"PDF p.{fig.page + 1}"
+
+
+def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: Path) -> str:
+    keep = cfg.get("figures", {}).get("keep_original_in_details", True)
+    label = page_label(fig)
+    if res is None:
+        return image_link(fig.id, fig.image)
+    if res.kind == PHOTO:
+        return render_photo(fig.id, fig.image, res.output if res.status == DESCRIBED else None,
+                            label, cfg.get("photos", "describe"), output_dir, keep)
+    if res.status != CONVERTED:
+        return image_link(fig.id, fig.image)
+    out = res.output.strip()
+    if res.format == "mermaid":
+        body = f"```mermaid\n{out}\n```"
+    elif res.format == "latex":
+        body = f"$$\n{out.strip('$').strip()}\n$$"
+    elif res.format == "html":
+        body = re.sub(r"\n\s*\n", "\n", out)
+    else:  # callout
+        body = out
+    if keep:
+        body += "\n\n" + details_block(fig.image, label)
+    return body
+
+
+def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, FigureResult],
+           book_name: str) -> Path:
+    raw = (work_dir / "book_raw.md").read_text(encoding="utf-8")
+    figures = {f.id: f for f in load_figures(work_dir)}
+    printed = json.loads((work_dir / "pages.json").read_text(encoding="utf-8"))
+    pcfg = cfg.get("pages", {})
+
+    def fig_sub(m: re.Match) -> str:
+        fid = m.group(1)
+        fig = figures.get(fid)
+        return render_figure(fig, results.get(fid), cfg, output_dir) if fig else ""
+
+    def page_sub(m: re.Match) -> str:
+        idx = int(m.group(1))
+        return page_marker(idx, printed.get(str(idx)), pcfg.get("marker", "visible"),
+                           pcfg.get("show_printed_number", True))
+
+    md = FIG_TOKEN_RE.sub(fig_sub, raw)
+    md = re.sub(PAGE_MARK_RE, page_sub, md)
+    md = re.sub(r"\n{3,}", "\n\n", md).strip() + "\n"
+    out = output_dir / f"{book_name}.md"
+    out.write_text(md, encoding="utf-8")
+    return out

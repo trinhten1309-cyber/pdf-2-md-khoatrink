@@ -23,6 +23,11 @@ DEFAULTS: dict[str, Any] = {
         "keep_original_in_details": True,
         "max_retries": 1,
         "context_chars": 500,
+        "min_side_px": 160,             # hình có cạnh dài < ngưỡng này là biểu tượng/logo → bỏ
+        "min_area_px": 20000,           # hoặc diện tích (px) nhỏ hơn ngưỡng này → bỏ
+        "full_page_ratio": 0.8,         # hình phủ >= 80% chiều rộng và cao của trang = cả trang
+        "page_text_min_words": 25,      # ...và trang có >= 25 từ trong lớp chữ PDF → chép lại trang
+        "engine_image_dpi": 192,        # DPI ảnh hình do engine cắt ra (Marker: 192)
         "missing_signal": "disagree",   # disagree | abstain: tín hiệu không đo được thì tính thế nào
     },
     "photos": "describe",               # describe | drop | base64 | keep

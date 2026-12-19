@@ -108,9 +108,18 @@ def _balanced(text: str, pairs: dict[str, str]) -> str | None:
     return f"dấu {stack[-1]} chưa đóng" if stack else None
 
 
-@functools.lru_cache(maxsize=1)
+_MMDC_BROKEN: list[str] = []  # lý do mmdc không chạy được trong môi trường này (lỗi trình duyệt…)
+_ENV_ERRORS = ("Failed to launch the browser", "Could not find Chrome", "Could not find expected browser",
+               "error while loading shared libraries", "ENOENT")
+
+
 def _mmdc() -> str | None:
+    if _MMDC_BROKEN or os.environ.get("PDF2MD_MMDC", "").lower() == "none":
+        return None
     return os.environ.get("PDF2MD_MMDC") or shutil.which("mmdc")
+
+
+_mmdc.cache_clear = _MMDC_BROKEN.clear  # type: ignore[attr-defined]  # test đặt lại trạng thái
 
 
 def validate_mermaid(code: str) -> Result:
@@ -136,7 +145,13 @@ def validate_mermaid(code: str) -> Result:
         except subprocess.TimeoutExpired:
             return False, "mmdc quá thời gian", "mmdc"
         if r.returncode != 0 or not dst.exists():
-            msg = (r.stderr or r.stdout).strip().splitlines()
+            text = (r.stderr or r.stdout).strip()
+            if any(e in text for e in _ENV_ERRORS):
+                # Lỗi môi trường, không phải lỗi sơ đồ: bỏ mmdc cho cả lượt chạy, dùng kiểm tra cơ bản.
+                _MMDC_BROKEN.append(text[:200])
+                print(f"mmdc không chạy được ({text[:120]!r}) → chỉ kiểm tra cú pháp cơ bản", flush=True)
+                return True, "", "basic"
+            msg = text.splitlines()
             return False, " ".join(msg[:3])[:400] or "mmdc lỗi", "mmdc"
     return True, "", "mmdc"
 

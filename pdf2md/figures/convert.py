@@ -11,6 +11,7 @@ này: hình nào có loại ghi đè khác với kết quả đã lưu sẽ đư
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -18,7 +19,7 @@ from typing import Callable
 from . import prompts
 from .classify import ask_checklist, classify
 from .signals import WordCounter, count_words, image_features
-from .types import (CONVERTED, DESCRIBED, FAILED, FORMULA, KEEP, KEPT, PHOTO,
+from .types import (CONVERTED, DECOR, DESCRIBED, FAILED, FORMULA, KEEP, KEPT, PAGE, PHOTO,
                     Figure, FigureResult)
 from .validate import MERMAID_TYPES, validate
 from .vlm import extract_code
@@ -89,8 +90,114 @@ def _free_gpu_memory() -> None:
         pass
 
 
+# ------------------------------------------------------------------ trang bị nhận nhầm thành hình
+
+class PageTexts:
+    """Kích thước (pt) và lớp chữ của từng trang trong PDF đầu vào (pypdfium2, đi kèm marker-pdf)."""
+
+    def __init__(self, pdf: str | Path | None):
+        self.pdf = pdf
+        self._doc = None
+        self._cache: dict[int, tuple[float, float, str] | None] = {}
+
+    def get(self, page: int) -> tuple[float, float, str] | None:
+        if page in self._cache:
+            return self._cache[page]
+        info = None
+        try:
+            if self._doc is None and self.pdf and str(self.pdf).lower().endswith(".pdf"):
+                import pypdfium2 as pdfium  # type: ignore
+
+                self._doc = pdfium.PdfDocument(str(self.pdf))
+            if self._doc is not None and 0 <= page < len(self._doc):
+                pg = self._doc[page]
+                w, h = pg.get_size()
+                info = (w, h, pg.get_textpage().get_text_range())
+        except Exception:  # noqa: BLE001 - không đọc được thì coi như không có lớp chữ
+            info = None
+        self._cache[page] = info
+        return info
+
+
+_TOKEN_RE = re.compile(r"[A-Za-zÀ-ỹ]{3,}|\d[\d,.]*\d|\d{2,}")
+_IGNORE_TOKENS = {"your", "notes"}
+
+
+def _tokens(text: str) -> set[str]:
+    text = re.sub(r"<[^>]+>", " ", text)
+    return {t.lower().replace(",", "").rstrip(".") for t in _TOKEN_RE.findall(text)} - _IGNORE_TOKENS
+
+
+def check_page_output(output: str, page_text: str, min_coverage: float = 0.85) -> tuple[bool, str]:
+    """Bản chép trang phải giữ gần hết chữ của lớp chữ PDF và không có số nào ngoài lớp chữ."""
+    ref, out = _tokens(page_text), _tokens(output)
+    if not ref:
+        return False, "lớp chữ PDF rỗng"
+    coverage = len(ref & out) / len(ref)
+    invented = sorted(t for t in out - ref if t[0].isdigit())
+    if invented:
+        return False, f"có số không có trong trang: {', '.join(invented[:10])}"
+    if coverage < min_coverage:
+        missing = sorted(ref - out)[:15]
+        return False, f"thiếu {1 - coverage:.0%} chữ của trang, vd: {', '.join(missing)}"
+    return True, ""
+
+
+def text_layer_markdown(page_text: str) -> str:
+    """Phương án cuối: chữ của lớp chữ PDF, mỗi dòng một dòng (bỏ dòng 'Your Notes'/số trang)."""
+    lines = []
+    for ln in page_text.splitlines():
+        ln = ln.strip()
+        if not ln or re.fullmatch(r"(?:\d+\s*)?your notes(?:\s*\d+)?|\d{1,4}", ln, re.I):
+            continue
+        lines.append(ln)
+    return "  \n".join(lines)
+
+
+def convert_page(vlm, image: str, fig: Figure, page_text: str, max_retries: int, res: FigureResult) -> None:
+    label = fig.printed_page or f"PDF {fig.page + 1}"
+    original = prompts.render("page", page=label, page_text=page_text[:6000])
+    prompt = original
+    for attempt in range(max_retries + 1):
+        res.attempts = attempt + 1
+        answer = vlm.ask(image, prompt, max_new_tokens=4096)
+        _lang, code = extract_code(answer)
+        ok, err = check_page_output(code, page_text)
+        res.signals.setdefault("validators", []).append("page_text")
+        if ok:
+            res.status, res.output, res.format = CONVERTED, code, "markdown"
+            return
+        res.errors.append(f"lần {attempt + 1} (page): {err}")
+        prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
+    # Không tin được bản VLM: dùng nguyên lớp chữ PDF (đúng chữ, mất bố cục) + ảnh gốc để đối chiếu.
+    res.status, res.output, res.format = CONVERTED, text_layer_markdown(page_text), "markdown"
+    res.signals["fallback"] = "text_layer"
+
+
+def classify_by_size(image: str, fig: Figure, fcfg: dict, page_texts: PageTexts | None) -> tuple[str | None, dict]:
+    """DECOR (logo, biểu tượng nhỏ) hoặc PAGE (cả trang có chữ bị nhận thành hình); None nếu không phải."""
+    from PIL import Image
+
+    with Image.open(image) as im:
+        w, h = im.size
+    info = {"size": [w, h]}
+    if max(w, h) < int(fcfg.get("min_side_px", 160)) or w * h < int(fcfg.get("min_area_px", 20000)):
+        return DECOR, info
+    pt = page_texts.get(fig.page) if page_texts else None
+    if pt:
+        pw, ph, text = pt
+        scale = float(fcfg.get("engine_image_dpi", 192)) / 72
+        ratio = float(fcfg.get("full_page_ratio", 0.8))
+        n_words = len(re.findall(r"[A-Za-zÀ-ỹ]{2,}", text))
+        info["page_words"] = n_words
+        if w >= ratio * pw * scale and h >= ratio * ph * scale \
+                and n_words >= int(fcfg.get("page_text_min_words", 25)):
+            return PAGE, info
+    return None, info
+
+
 def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int,
-                       res: FigureResult) -> None:
+                       res: FigureResult, image_words: int | None = None) -> None:
     """3b–3d: gọi VLM theo prompt của loại hình, kiểm tra, thử lại khi lỗi."""
     label = fig.printed_page or f"PDF {fig.page + 1}"
     original = prompts.render(kind, page=label, context_before=fig.context_before,
@@ -103,6 +210,9 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
         fmt = guess_format(lang, code, kind)
         ok, err, method = validate(fmt, code, kind)
         res.signals.setdefault("validators", []).append(method)
+        if ok and image_words is not None and image_words < 5 and len(_tokens(code)) > 40:
+            # Hình gần như không có chữ mà câu trả lời rất dài: VLM chép phần văn bản xung quanh.
+            ok, err = False, "hình gần như không có chữ nhưng câu trả lời dài: không chép văn bản xung quanh"
         if ok:
             res.status, res.output, res.format = CONVERTED, code, fmt
             return
@@ -112,13 +222,18 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
 
 
 def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
-                   override: str | None, word_counter: WordCounter | None) -> FigureResult:
+                   override: str | None, word_counter: WordCounter | None,
+                   page_texts: PageTexts | None = None) -> FigureResult:
     fcfg = cfg.get("figures", {})
     image = str(output_dir / fig.image)
     res = FigureResult(id=fig.id, kind=KEEP, status=KEPT)
+    words = None
+    size_kind, size_info = classify_by_size(image, fig, fcfg, page_texts) if not override else (None, {})
 
     if override:
         res.kind, res.source = override, "override"
+    elif size_kind:
+        res.kind, res.signals = size_kind, size_info
     else:
         try:
             feats = image_features(image)
@@ -138,9 +253,17 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
                      min_words=int(fcfg.get("photo_min_words", 5)),
                      missing_signal=fcfg.get("missing_signal", "disagree"), thresholds=thresholds)
         res.kind, res.signals = c.kind, c.to_dict()
+        res.signals.update(size_info)
 
-    if res.kind == KEEP:
+    if res.kind in (KEEP, DECOR):
         res.status = KEPT
+    elif res.kind == PAGE:
+        pt = page_texts.get(fig.page) if page_texts else None
+        if pt is None:
+            res.status = KEPT
+            res.errors.append("không đọc được lớp chữ của trang")
+        else:
+            convert_page(get_vlm(), image, fig, pt[2], int(fcfg.get("max_retries", 1)), res)
     elif res.kind == PHOTO:
         if cfg.get("photos", "describe") == "describe":
             label = fig.printed_page or f"PDF {fig.page + 1}"
@@ -152,7 +275,8 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
         else:
             res.status = KEPT
     else:
-        convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res)
+        convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res,
+                           image_words=words)
     return res
 
 
@@ -185,6 +309,7 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
         if stale:
             todo.append(fig)
     print(f"Hình: {len(figures)} tổng, {len(todo)} cần xử lý", flush=True)
+    page_texts = PageTexts(cfg.get("input_pdf"))
     t0 = time.time()
     errors_in_row = 0
     for i, fig in enumerate(todo, 1):
@@ -192,7 +317,8 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
             print(f"Hết thời gian cho phép: dừng ở {i - 1}/{len(todo)} hình. Chạy lại để làm tiếp.", flush=True)
             break
         try:
-            res = process_figure(fig, output_dir, cfg, get_vlm, overrides.get(fig.id), word_counter)
+            res = process_figure(fig, output_dir, cfg, get_vlm, overrides.get(fig.id), word_counter,
+                                 page_texts)
         except VLMLoadError:
             raise
         except Exception as exc:  # noqa: BLE001 - lỗi một hình không dừng cả sách

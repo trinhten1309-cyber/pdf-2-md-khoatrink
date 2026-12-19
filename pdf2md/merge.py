@@ -17,7 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .engines.base import PAGE_MARK_RE, read_blocks
-from .figures.types import CONVERTED, DESCRIBED, PHOTO, Figure, FigureResult
+from .figures.types import CONVERTED, DECOR, DESCRIBED, PHOTO, Figure, FigureResult
 from .pages import Page, join_pages, normalize_headings, page_marker, process_pages, split_pages
 from .photos import image_link, original_block, render_photo
 
@@ -123,6 +123,8 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
     label = page_label(fig)
     if res is None:
         return image_link(fig.id, fig.image)
+    if res.kind == DECOR:
+        return ""  # logo, biểu tượng: bỏ khỏi sách (ảnh vẫn ở assets/ nếu cần xem lại)
     if res.kind == PHOTO:
         return render_photo(fig.id, fig.image, res.output if res.status == DESCRIBED else None,
                             label, cfg.get("photos", "describe"), output_dir, keep)
@@ -135,6 +137,8 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
         body = f"$$\n{out.strip('$').strip()}\n$$"
     elif res.format == "html":
         body = re.sub(r"\n\s*\n", "\n", out)
+    elif res.format == "markdown":  # trang chép lại: HTML trong Markdown không được có dòng trống
+        body = re.sub(r"<table\b.*?</table>", lambda m: re.sub(r"\n\s*\n", "\n", m.group(0)), out, flags=re.S)
     else:  # callout
         body = out
     if keep:

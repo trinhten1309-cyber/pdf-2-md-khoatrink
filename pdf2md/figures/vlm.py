@@ -33,14 +33,25 @@ class QwenVL:
             model_id, dtype=getattr(torch, dtype), device_map=device_map,
             attn_implementation=attn_implementation,
         ).eval()
+        self.max_pixels = max_pixels
         kwargs = {"max_pixels": max_pixels} if max_pixels else {}
         self.processor = AutoProcessor.from_pretrained(model_id, **kwargs)
+
+    def _image(self, image):
+        """Ảnh đã thu nhỏ để tổng số điểm ảnh <= max_pixels (processor có thể bỏ qua tham số này)."""
+        from PIL import Image
+
+        im = Image.open(image).convert("RGB")
+        if self.max_pixels and im.width * im.height > self.max_pixels:
+            k = (self.max_pixels / (im.width * im.height)) ** 0.5
+            im = im.resize((max(28, int(im.width * k)), max(28, int(im.height * k))), Image.LANCZOS)
+        return im
 
     def ask(self, image, prompt, max_new_tokens=2048):
         import torch
 
         messages = [{"role": "user", "content": [
-            {"type": "image", "image": str(image)},
+            {"type": "image", "image": self._image(image)},
             {"type": "text", "text": prompt},
         ]}]
         inputs = self.processor.apply_chat_template(

@@ -106,3 +106,9 @@ def test_process_pages_returns_removed_lines():
     removed = process_pages(book_pages())
     assert removed and all(isinstance(i, int) for i, _ in removed)
     assert any("ACCA Study Text" in ln for _, ln in removed)
+
+
+def test_heading_with_page_number_is_running_header():
+    pages = [Page(i, f"## **{100 + i}** *Your Notes*\n\n## Activity {i}\n\nBody {i}.") for i in range(5)]
+    process_pages(pages)
+    assert all("Your Notes" not in p.text and f"## Activity {p.index}" in p.text for p in pages)

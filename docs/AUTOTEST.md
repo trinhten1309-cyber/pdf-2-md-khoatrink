@@ -49,10 +49,11 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
 
-- Lượt 1 (2026-12-19): đẩy code `2683f83`, kernel `khoatrink/pdf2md-sbr-sample` đang chạy.
+- Lượt 2 (2026-12-19): đang chạy với các sửa từ lượt 1.
 
 ## Nhật ký
 
 | Lượt | Ngày | Code | Kết quả | Việc đã sửa |
 |---|---|---|---|---|
-| 1 | 2026-12-19 | 2683f83 | đang chạy | — |
+| 1 | 2026-12-19 | 2683f83 | 58 phút (Marker 110 s; 41 hình × ~80 s). 3/30 trang bị Marker nhận cả slide thành 1 hình (mất chữ); 30/41 hình là logo/biểu tượng nhỏ, VLM bịa nội dung từ văn bản xung quanh; mmdc không mở được Chrome nên 13 sơ đồ bị loại oan; 2 hình hết bộ nhớ GPU; tiêu đề "## 130 Your Notes" không bị lọc | → lượt 2 |
+| 2 | 2026-12-19 | (xem git log) | đang chạy | Bỏ hình nhỏ (logo, biểu tượng: cạnh < 160 px hoặc < 20 000 px²); trang bị nhận cả thành hình → VLM chép lại trang có đối chiếu lớp chữ PDF (đủ ≥85% chữ, không có số lạ), không đạt thì dùng nguyên lớp chữ; chặn câu trả lời dài cho hình không có chữ; mmdc lỗi môi trường → kiểm tra cơ bản + cài thư viện Chrome; thu nhỏ ảnh theo max_pixels; lọc tiêu đề bắt đầu bằng số trang |

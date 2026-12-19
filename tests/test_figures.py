@@ -157,3 +157,75 @@ def test_transient_error_is_retried_on_next_run(tmp_path):
 
     res = process_figures(figs, out, work, {"figures": {}}, lambda: ScriptedVLM(ok))
     assert "fig_p001_01" in load_results(work)
+
+
+def test_tiny_images_are_decoration_without_vlm(tmp_path):
+    from PIL import Image
+
+    from pdf2md.figures.convert import process_figures
+    from pdf2md.figures.types import DECOR, Figure
+
+    out = tmp_path / "out"
+    (out / "assets").mkdir(parents=True)
+    Image.new("RGB", (80, 45), "red").save(out / "assets" / "fig_p001_01.png")  # logo nhỏ
+    figs = [Figure("fig_p001_01", 0, "Picture", "assets/fig_p001_01.png")]
+
+    def no_vlm():
+        raise AssertionError("không được gọi VLM cho logo")
+
+    res = process_figures(figs, out, tmp_path / "work", {"figures": {}}, no_vlm)
+    assert res["fig_p001_01"].kind == DECOR
+
+
+class _FakePages:
+    def __init__(self, text, size=(453.0, 306.0)):
+        self.text, self.size = text, size
+
+    def get(self, page):
+        return (*self.size, self.text)
+
+
+PAGE_TEXT = ("130 Your Notes\nIII. IDENTIFIABLE ASSETS AND LIABILITIES ACQUIRED\nExample 7: Answer\nJournal:\n"
+             "Dr Land 2,500\nDr Impairment loss (profit or loss) 600\nCr Goodwill (9,000 - 7,400) 1,600\n"
+             "Cr Non-controlling interest (2,500 x 20%) 500\nCr Opening retained earnings 1,000\n"
+             "Provisional accounting adjustments are made retrospectively within the measurement period "
+             "when new information about facts and circumstances becomes available to the acquirer")
+
+
+def test_full_page_figure_with_text_is_page(tmp_path):
+    from PIL import Image
+
+    from pdf2md.figures.convert import classify_by_size
+    from pdf2md.figures.types import PAGE, Figure
+
+    p = tmp_path / "page.png"
+    Image.new("RGB", (1210, 817), "white").save(p)
+    fig = Figure("fig_p001_01", 0, "Figure", "page.png")
+    kind, info = classify_by_size(str(p), fig, {}, _FakePages(PAGE_TEXT))
+    assert kind == PAGE and info["page_words"] >= 25
+    kind, _ = classify_by_size(str(p), fig, {}, _FakePages("1 Your Notes WELCOME TO SBR"))  # bìa: ít chữ
+    assert kind is None
+
+
+def test_check_page_output_and_text_layer_fallback():
+    from pdf2md.figures.convert import check_page_output, text_layer_markdown
+
+    good = PAGE_TEXT.replace("130 Your Notes\n", "# ").replace("\n", "\n\n")
+    assert check_page_output(good, PAGE_TEXT) == (True, "")
+    ok, err = check_page_output(good.replace("1,600", "1,700"), PAGE_TEXT)
+    assert not ok and "1700" in err
+    ok, err = check_page_output("# III. IDENTIFIABLE ASSETS", PAGE_TEXT)
+    assert not ok and "thiếu" in err
+    md = text_layer_markdown(PAGE_TEXT)
+    assert "Your Notes" not in md and "Dr Land 2,500" in md
+
+
+def test_page_conversion_falls_back_to_text_layer(tmp_path):
+    from pdf2md.figures.convert import convert_page
+    from pdf2md.figures.types import CONVERTED, Figure, FigureResult
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    fig = Figure("fig_p001_01", 0, "Figure", "page.png")
+    res = FigureResult(id=fig.id, kind="page", status="kept")
+    convert_page(ScriptedVLM(lambda i, p: "```markdown\n# Made up 9,999\n```"), "page.png", fig, PAGE_TEXT, 1, res)
+    assert res.status == CONVERTED and res.signals["fallback"] == "text_layer" and "Dr Land" in res.output

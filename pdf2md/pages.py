@@ -57,6 +57,7 @@ def join_pages(pages: list[Page]) -> str:
 _ROMAN = r"(?=[ivxlcdm]+\b)m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})"
 _PAGE_ONLY_RE = re.compile(rf"^(?:page|trang|p\.)?\s*(\d{{1,4}}|{_ROMAN})$", re.I)
 _EDGE_NUM_RE = re.compile(rf"^(\d{{1,4}}|{_ROMAN})\s*[|•·:–—-]?\s+\S|\S\s+[|•·:–—-]?\s*(\d{{1,4}}|{_ROMAN})$", re.I)
+_LEAD_NUM_RE = re.compile(r"^\d{1,4}\s*[|•·:–—-]?\s+\S")
 
 
 def _plain(line: str) -> str:
@@ -84,7 +85,9 @@ def _edge_positions(text: str) -> list[int]:
         ln = lines[i].strip()
         # Không coi tiêu đề Markdown là header lặp: "## Activity 3.1", "## Activity 3.2"…
         # có dạng chuẩn giống nhau nhưng là nội dung thật. (Dòng chỉ có số trang vẫn xét.)
-        if ln.startswith("#") and not is_page_number_line(ln):
+        # Tiêu đề BẮT ĐẦU bằng số trang (vd "## **130** *Your Notes*") vẫn được xét như header;
+        # tiêu đề có số ở cuối ("## Activity 3") là nội dung.
+        if ln.startswith("#") and not is_page_number_line(ln) and not _LEAD_NUM_RE.match(_plain(ln)):
             continue
         if len(ln) <= MAX_EDGE_LEN and not ln.startswith(("<", "|", "![", "```", "$$")) \
                 and "pdf2md:" not in ln:

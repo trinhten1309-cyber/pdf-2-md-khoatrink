@@ -87,6 +87,12 @@ def main() -> None:
     sh(f'{py} -m pip install -q "transformers>=4.57,<5" accelerate rapidocr_onnxruntime opencv-python-headless')
     sh(f"{py} -m pip install -q -e {SRC}")
     sh("npm i -g --silent katex @mermaid-js/mermaid-cli")
+    # Thư viện hệ thống cho Chrome của mermaid-cli (thiếu thì mmdc báo "Failed to launch the browser").
+    libs = ("libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 "
+            "libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2")
+    sh(f"(apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "
+       f"{libs} && (apt-get install -y -qq libasound2t64 || apt-get install -y -qq libasound2)) > /tmp/apt.log 2>&1;"
+       " tail -3 /tmp/apt.log")
     info["steps"]["install_s"] = round(time.time() - t)
     sh(f"{py} -c \"from importlib.metadata import version as v; import torch; "
        f"print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.device_count()); "
@@ -106,7 +112,14 @@ def main() -> None:
 
     puppeteer = "/tmp/puppeteer.json"
     json.dump({"args": ["--no-sandbox"]}, open(puppeteer, "w"))
-    env = dict(os.environ, PDF2MD_PUPPETEER_CONFIG=puppeteer)
+    env = dict(os.environ, PDF2MD_PUPPETEER_CONFIG=puppeteer,
+               PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    with open("/tmp/t.mmd", "w") as f:
+        f.write("flowchart TD\n  A[Start] --> B[End]\n")
+    if sh(f"mmdc -i /tmp/t.mmd -o /tmp/t.svg -q -p {puppeteer}") != 0:
+        log("mmdc không chạy được → chỉ kiểm tra cú pháp Mermaid cơ bản")
+        env["PDF2MD_MMDC"] = "none"
+    info["mmdc_ok"] = env.get("PDF2MD_MMDC") != "none"
     pages = f" --pages {PARAMS['pages']}" if PARAMS.get("pages") else ""
     t = time.time()
     info["exit_code"] = sh(f"{py} -m pdf2md run -c /tmp/run_config.yaml{pages}", cwd=SRC, env=env)

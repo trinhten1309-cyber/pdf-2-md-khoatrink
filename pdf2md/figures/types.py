@@ -6,8 +6,11 @@ from dataclasses import asdict, dataclass, field
 # Loại hình sau phân loại (PLAN 3a)
 TABLE, FORMULA, DIAGRAM, CHART, CALLOUT, PHOTO, KEEP = (
     "table", "formula", "diagram", "chart", "callout", "photo", "keep_image")
+# DECOR: logo, biểu tượng, mẩu header nhỏ → bỏ khỏi sách (không gọi VLM).
+# PAGE: engine nhận nhầm cả trang có chữ thành một hình → chép lại cả trang (xem convert.convert_page).
+DECOR, PAGE = "decoration", "page"
 CONVERTIBLE = {TABLE, FORMULA, DIAGRAM, CHART, CALLOUT}
-VALID_OVERRIDES = CONVERTIBLE | {PHOTO, KEEP}
+VALID_OVERRIDES = CONVERTIBLE | {PHOTO, KEEP, DECOR, PAGE}
 
 # Trạng thái kết quả
 CONVERTED, DESCRIBED, KEPT, FAILED = "converted", "described", "kept", "failed"

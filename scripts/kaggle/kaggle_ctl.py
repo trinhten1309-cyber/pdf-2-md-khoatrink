@@ -27,6 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+LAST_CODE = HERE / ".last_code_version"  # mã commit đẩy lên gần nhất (không commit file này)
 
 
 def api():
@@ -46,9 +47,16 @@ def api():
     return a
 
 
-def _exists(a, ref: str) -> bool:
+def _version(a, ref: str) -> int | None:
     owner, slug = ref.split("/")
-    return any(d.ref == ref for d in a.dataset_list(user=owner, search=slug))
+    for d in a.dataset_list(user=owner, search=slug):
+        if d.ref == ref:
+            return int(d.current_version_number or 0)
+    return None
+
+
+def _exists(a, ref: str) -> bool:
+    return _version(a, ref) is not None
 
 
 def push_folder(ref: str, folder: Path, title: str, message: str) -> None:
@@ -56,24 +64,34 @@ def push_folder(ref: str, folder: Path, title: str, message: str) -> None:
     owner, slug = ref.split("/")
     meta = {"title": title, "id": ref, "licenses": [{"name": "unknown"}]}
     (folder / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
-    if _exists(a, ref):
+    before = _version(a, ref)
+    if before is not None:
         a.dataset_create_version(str(folder), message, quiet=True, dir_mode="skip")
-        print(f"Đã tạo phiên bản mới cho {ref}")
+        print(f"Đã tạo phiên bản mới cho {ref} (trước đó: v{before})")
     else:
         a.dataset_create_new(str(folder), public=False, quiet=True, dir_mode="skip")
         print(f"Đã tạo dataset riêng tư {ref}")
-    wait_dataset(a, ref)
+    wait_dataset(a, ref, after_version=before)
 
 
-def wait_dataset(a, ref: str, timeout: int = 600) -> None:
+def wait_dataset(a, ref: str, timeout: int = 900, after_version: int | None = None) -> None:
+    """Chờ tới khi Kaggle xử lý xong phiên bản MỚI (kernel chạy ngay có thể còn gắn bản cũ)."""
     t = time.time()
     while time.time() - t < timeout:
+        try:
+            v = _version(a, ref)
+        except Exception:  # noqa: BLE001
+            v = None
+        if after_version is not None and (v is None or v <= after_version):
+            time.sleep(10)
+            continue
         try:
             st = str(a.dataset_status(ref)).lower()
         except Exception as exc:  # noqa: BLE001 - lúc mới tạo, Kaggle có thể trả 403/404 một lúc
             st = f"lỗi tạm: {exc}"
         if "ready" in st:
-            print(f"{ref}: sẵn sàng")
+            print(f"{ref}: sẵn sàng (v{_version(a, ref)})")
+            time.sleep(30)  # để chắc bản mới đã tới nơi gắn dữ liệu của kernel
             return
         time.sleep(10)
     print(f"{ref}: chưa sẵn sàng sau {timeout}s (vẫn có thể dùng được sau ít phút)")
@@ -94,6 +112,7 @@ def cmd_push_code(args) -> None:
         up.mkdir()
         shutil.make_archive(str(up / "pdf2md-src"), "gztar", root_dir=src)
         push_folder(args.dataset, up, "pdf2md code", f"code {sha}")
+    LAST_CODE.write_text(sha + "\n", encoding="utf-8")
     print(f"Đã đẩy code {sha}")
 
 
@@ -107,6 +126,8 @@ def cmd_push_files(args) -> None:
 
 def cmd_run(args) -> None:
     params = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else {}
+    if LAST_CODE.exists() and "code_version" not in params:
+        params["code_version"] = LAST_CODE.read_text(encoding="utf-8").strip()  # kernel tự kiểm tra
     code = (HERE / "remote_run.py").read_text(encoding="utf-8")
     code = code.replace("PARAMS = {}  # noqa: F811 - thay khi đẩy lên Kaggle",
                         "PARAMS = json.loads(" + repr(json.dumps(params, ensure_ascii=False)) + ")", 1)

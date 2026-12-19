@@ -6,6 +6,7 @@
   pages        (tuỳ chọn) '1-5,57' như `--pages`
   config       (tuỳ chọn) dict đè lên config.yaml, vd {"figures": {"vlm": "..."}, "engine": "mineru"}
   pip          (tuỳ chọn) danh sách gói cài thêm, vd ["mineru[core]>=2.6,<3"]
+  code_version (tuỳ chọn) mã commit mong đợi; khác với VERSION của code được gắn thì dừng ngay
 
 Kết quả trong /kaggle/working: output/ (book.md, assets, report.html, _work), run.log, env.txt, run_info.json.
 """
@@ -80,6 +81,13 @@ def main() -> None:
     info = {"params": PARAMS, "steps": {}}
     sh("nvidia-smi -L")
     locate_code()
+    got = open(os.path.join(SRC, "VERSION")).read().strip() if os.path.exists(os.path.join(SRC, "VERSION")) else "?"
+    info["code_version"] = got
+    want = PARAMS.get("code_version")
+    if want and got != want:
+        log(f"SAI PHIÊN BẢN CODE: cần {want}, đang gắn {got}. Dừng để không tốn GPU; đẩy lại kernel sau ít phút.")
+        json.dump(info, open(os.path.join(WORK, "run_info.json"), "w"), indent=1, ensure_ascii=False)
+        sys.exit(3)
     sh("git log --oneline -1 2>/dev/null; cat VERSION 2>/dev/null; ls", cwd=SRC)
 
     t = time.time()

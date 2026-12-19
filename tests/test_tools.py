@@ -82,3 +82,16 @@ def test_mineru_drops_empty_notes_table():
     md, _ = content_list_to_markdown([{"type": "table", "table_body": notes, "page_idx": 0},
                                       {"type": "table", "table_body": real, "page_idx": 0}], 0, 0)
     assert "Your Notes" not in md and "7,860" in md
+
+
+def test_fidelity_scores_pages():
+    from pdf2md.tools.fidelity import report, score, split_book
+
+    md = ('<div align="right"><sub>— PDF p.1 —</sub></div>\n\nDr Land 2,500 Cr Goodwill 1,600\n\n'
+          '<div align="right"><sub>— Trang 7 (PDF p.2) —</sub></div>\n\nOnly part 9,999\n')
+    pages = split_book(md)
+    assert set(pages) == {0, 1}
+    rows = score(["130 Dr Land 2,500\nCr Goodwill 1,600", "Only part of the text 1,234"], pages)
+    assert rows[0]["coverage"] == 1.0 and rows[0]["invented"] == []
+    assert rows[1]["coverage"] < 0.9 and rows[1]["invented"] == ["9999"]
+    assert "| 2 |" in report(rows)

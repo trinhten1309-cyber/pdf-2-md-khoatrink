@@ -55,9 +55,10 @@ def test_full_pipeline(tmp_path):
     # header lặp và dòng số trang đã bị xoá
     assert "AUDITING AND ASSURANCE |" not in md
     assert "information and evidence" in md  # nối từ bị gạch nối
-    # sơ đồ → Mermaid + ảnh gốc trong <details>; ảnh chụp → callout mô tả
+    # sơ đồ → Mermaid + ảnh gốc trong callout gập; ảnh chụp → callout mô tả
     assert "```mermaid\nflowchart LR" in md
-    assert '<details><summary>Ảnh gốc (trang 1)</summary><img src="assets/fig_p003_01.png"></details>' in md
+    assert "> [!quote]- Ảnh gốc (trang 1)\n> ![Ảnh gốc](assets/fig_p003_01.png)" in md
+    assert "<details>" not in md
     assert "> [!info] Ảnh minh hoạ (" in md and "> Một khu vườn nhiều màu sắc." in md
     assert "pdf2md:" not in md
     assert (out / "assets" / "fig_p001_01.png").exists()

@@ -84,3 +84,25 @@ def test_roman_front_matter():
             [Page(i, f"Body {w}\n\n{i - 1}") for i, w in zip(range(2, 6), "abcd")]
     nums = detect_printed_numbers(pages, find_repeated(pages))
     assert nums == {0: "xi", 1: "xii", 2: "1", 3: "2", 4: "3", 5: "4"}
+
+
+def test_content_labels_at_page_edges_are_kept():
+    # "Solution"/"Required"/"Example 3" ở đầu nhiều trang là nội dung, không phải header.
+    pages = [Page(i, f"**Solution**\n\nAnswer text {i}.\n\nExample {i}") for i in range(6)]
+    assert find_repeated(pages) == set()
+    process_pages(pages)
+    assert all(p.text.startswith("**Solution**") and f"Example {p.index}" in p.text for p in pages)
+
+
+def test_scattered_repeats_are_not_headers():
+    # Một dòng lặp trên 3 trang rải rác trong 40 trang: không đủ dày để là header chạy.
+    pages = [Page(i, f"Body {i}.") for i in range(40)]
+    for i in (2, 19, 37):
+        pages[i].text = "Professional scepticism\n\n" + pages[i].text
+    assert "professional scepticism" not in find_repeated(pages)
+
+
+def test_process_pages_returns_removed_lines():
+    removed = process_pages(book_pages())
+    assert removed and all(isinstance(i, int) for i, _ in removed)
+    assert any("ACCA Study Text" in ln for _, ln in removed)

@@ -9,7 +9,7 @@ from pathlib import Path
 from .batching import done_batch_dirs, plan_batches, run_batches
 from .config import load_overrides
 from .engines import get_engine
-from .figures.convert import load_results, process_figures
+from .figures.convert import VLMLoadError, load_results, process_figures
 from .merge import collect, load_figures, render
 from .report import build_report, write_summary_json
 from .router import route
@@ -109,7 +109,11 @@ def step_render(cfg: dict) -> tuple[Path, Path]:
 def run_all(cfg: dict, vlm_factory=None, pages: list[int] | None = None) -> tuple[Path, Path]:
     step_ocr(cfg, pages)
     step_collect(cfg)
-    step_figures(cfg, vlm_factory)
+    try:
+        step_figures(cfg, vlm_factory)
+    except VLMLoadError as exc:
+        # Vẫn dựng sách (hình chưa xử lý giữ nguyên ảnh) để không mất kết quả OCR của phiên này.
+        print(f"CẢNH BÁO: {exc}. Bỏ qua bước hình; sửa lỗi rồi chạy lại `figures` và `render`.", flush=True)
     return step_render(cfg)
 
 

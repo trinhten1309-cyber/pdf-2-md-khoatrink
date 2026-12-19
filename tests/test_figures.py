@@ -110,3 +110,50 @@ def test_validate_callout():
     assert validate_callout("> [!note] Key term\n> Materiality is…")[0]
     assert not validate_callout("Key term\n> x")[0]
     assert not validate_callout("> [!note] T\nmissing prefix")[0]
+
+
+def _one_figure(tmp_path):
+    from pdf2md.figures.types import Figure
+
+    out = tmp_path / "out"
+    (out / "assets").mkdir(parents=True)
+    make_diagram(out / "assets" / "fig_p001_01.png")
+    return out, [Figure("fig_p001_01", 0, "Picture", "assets/fig_p001_01.png", words=12)]
+
+
+def test_vlm_load_failure_stops_and_saves_nothing(tmp_path):
+    from pdf2md.figures.convert import VLMLoadError, load_results, process_figures
+
+    out, figs = _one_figure(tmp_path)
+    work = tmp_path / "work"
+
+    def broken():
+        raise OSError("mất mạng khi tải model")
+
+    with pytest.raises(VLMLoadError):
+        process_figures(figs, out, work, {"figures": {}}, broken)
+    assert load_results(work) == {}
+
+
+def test_transient_error_is_retried_on_next_run(tmp_path):
+    from pdf2md.figures.convert import load_results, process_figures
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    out, figs = _one_figure(tmp_path)
+    work = tmp_path / "work"
+
+    def oom(image, prompt):
+        raise RuntimeError("CUDA out of memory")
+
+    res = process_figures(figs, out, work, {"figures": {}}, lambda: ScriptedVLM(oom))
+    assert "fig_p001_01" not in res and load_results(work) == {}
+    assert "CUDA out of memory" in (work / "figures" / "errors.jsonl").read_text(encoding="utf-8")
+
+    def ok(image, prompt):
+        if "has_text" in prompt:
+            return '{"has_text": true, "has_grid": false, "has_boxes_arrows": true, "has_axes": false, ' \
+                   '"is_real_photo": false}'
+        return "```mermaid\nflowchart TD\n  A[Plan] --> B[Do]\n```"
+
+    res = process_figures(figs, out, work, {"figures": {}}, lambda: ScriptedVLM(ok))
+    assert "fig_p001_01" in load_results(work)

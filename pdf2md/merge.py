@@ -19,7 +19,7 @@ from pathlib import Path
 from .engines.base import PAGE_MARK_RE, read_blocks
 from .figures.types import CONVERTED, DESCRIBED, PHOTO, Figure, FigureResult
 from .pages import Page, join_pages, normalize_headings, page_marker, process_pages, split_pages
-from .photos import details_block, image_link, render_photo
+from .photos import image_link, original_block, render_photo
 
 FIG_TOKEN = "<!-- pdf2md:figure {} -->"
 FIG_TOKEN_RE = re.compile(r"<!-- pdf2md:figure (\S+) -->")
@@ -54,8 +54,13 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
             page_batch.append(bdir)
 
     pcfg = cfg.get("pages", {})
-    process_pages(pages, strip=pcfg.get("strip_headers", True),
-                  printed_offset=pcfg.get("printed_offset"), body_start=pcfg.get("body_start"))
+    removed = process_pages(pages, strip=pcfg.get("strip_headers", True),
+                            printed_offset=pcfg.get("printed_offset"), body_start=pcfg.get("body_start"))
+    # Soát lại: mọi dòng header/footer/số trang đã xoá, mỗi dòng "trang PDF (từ 1) <TAB> nội dung".
+    (work_dir / "stripped_lines.tsv").write_text(
+        "".join(f"{i + 1}\t{ln}\n" for i, ln in removed), encoding="utf-8")
+    if removed:
+        print(f"Đã xoá {len(removed)} dòng header/footer/số trang (xem _work/stripped_lines.tsv)", flush=True)
 
     figures: list[Figure] = []
     for p, bdir in zip(pages, page_batch):
@@ -133,7 +138,7 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
     else:  # callout
         body = out
     if keep:
-        body += "\n\n" + details_block(fig.image, label)
+        body += "\n\n" + original_block(fig.image, label)
     return body
 
 

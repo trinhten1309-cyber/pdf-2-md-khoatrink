@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
@@ -135,9 +136,38 @@ def run_batches(engine: Engine, pdf: Path, batches: list[Batch], work_dir: Path,
     return sorted(results, key=lambda r: order[r["batch"]])
 
 
+_BATCH_NAME_RE = re.compile(r"^batch\d+_p(\d+)-(\d+)$")
+
+
 def done_batch_dirs(work_dir: Path) -> list[Path]:
-    """Các batch đã xong, theo đúng thứ tự trang."""
+    """Các batch đã xong, theo đúng thứ tự trang, KHÔNG chồng trang lên nhau.
+
+    Cùng thư mục output có thể còn batch của lần chạy thử trước (vd `--pages 1-5` tạo
+    batch001_p0001-0005, rồi chạy cả sách tạo batch001_p0001-0050). Khi hai batch chồng
+    trang, giữ batch nhiều trang hơn (bằng nhau thì giữ batch mới hơn) và bỏ qua batch
+    kia, để không trang nào bị lặp trong sách.
+    """
     d = work_dir / "batches"
     if not d.exists():
         return []
-    return sorted(p for p in d.iterdir() if p.is_dir() and is_done(p))
+    cands, others = [], []
+    for p in d.iterdir():
+        if not (p.is_dir() and is_done(p)):
+            continue
+        m = _BATCH_NAME_RE.match(p.name)
+        if m:
+            first, last = int(m.group(1)), int(m.group(2))
+            cands.append((first, last, (p / "DONE").stat().st_mtime, p))
+        else:  # batch không theo dải trang (vd batch001_office): luôn giữ
+            others.append(p)
+    chosen: list[tuple[int, int, Path]] = []
+    skipped: list[str] = []
+    for first, last, _mtime, p in sorted(cands, key=lambda c: (-(c[1] - c[0]), -c[2], c[0])):
+        if any(first <= b and a <= last for a, b, _ in chosen):
+            skipped.append(p.name)
+        else:
+            chosen.append((first, last, p))
+    if skipped:
+        print(f"Bỏ qua {len(skipped)} batch chồng trang với batch lớn hơn: {', '.join(sorted(skipped))}",
+              flush=True)
+    return sorted(others) + [p for _, _, p in sorted(chosen, key=lambda c: c[0])]

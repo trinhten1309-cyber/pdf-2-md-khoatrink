@@ -12,7 +12,7 @@ Một công cụ chạy **miễn phí, bằng model mở, trên GPU miễn phí*
 | Khung ghi chú, "Key term", ví dụ | Callout của Obsidian `> [!note]`, hoặc `<div>` |
 | Sơ đồ, flowchart | Khối code ` ```mermaid ` (Obsidian tự vẽ), hoặc HTML/CSS |
 | Biểu đồ cột, đường | Bảng số liệu HTML (kèm một câu tóm tắt xu hướng) |
-| Ảnh chụp, ảnh trang trí (bông hoa…) | **Mô tả bằng chữ** (callout `> [!info]`), ảnh gốc giữ trong `<details>` để đối chiếu. Chỉ áp dụng khi chắc chắn là ảnh chụp (xem mục 3a) |
+| Ảnh chụp, ảnh trang trí (bông hoa…) | **Mô tả bằng chữ** (callout `> [!info]`), ảnh gốc giữ trong callout gập `> [!quote]-` để đối chiếu. Chỉ áp dụng khi chắc chắn là ảnh chụp (xem mục 3a) |
 
 Nội dung kiến thức nằm hết trong file `.md`. Thư mục `assets/` chỉ còn chứa **ảnh gốc để đối chiếu** (quyết định 3). Khi đã tin kết quả, tắt `keep_original_in_details` là xoá được thư mục này.
 
@@ -22,7 +22,7 @@ Nội dung kiến thức nằm hết trong file `.md`. Thư mục `assets/` ch�
 |---|---|---|
 | 1 | Nền tảng chính | **Kaggle** (2× T4, chạy ngầm bằng Save & Run All). Colab chỉ là phương án phụ |
 | 2 | Ảnh chụp | **Mô tả bằng chữ**, kèm cơ chế chống nhầm sơ đồ hoặc bảng thành ảnh chụp (mục 3a) |
-| 3 | Giữ ảnh gốc để đối chiếu | **Có**, đặt trong `<details>` dưới mỗi hình đã chuyển |
+| 3 | Giữ ảnh gốc để đối chiếu | **Có**, đặt trong callout gập `> [!quote]-` dưới mỗi hình đã chuyển |
 | 4 | Đánh số trang | **Có** (xem bước 4) |
 | 5 | Repo GitHub | **Có** (xem mục 4) |
 
@@ -139,7 +139,7 @@ Có 4 lớp tín hiệu:
 Thiếu bất kỳ điều kiện nào thì hình đi theo nhánh chuyển đổi (bước 3b).
 
 **Lưới an toàn nếu vẫn nhầm:**
-- Ảnh gốc luôn nằm trong `<details>` ngay tại chỗ (quyết định 3), nên không mất thông tin.
+- Ảnh gốc luôn nằm trong callout gập ngay tại chỗ (quyết định 3), nên không mất thông tin.
 - `report.html` có mục riêng **"Ảnh đã mô tả bằng chữ"** dạng lưới ảnh nhỏ. Lướt khoảng 1 phút là phát hiện được hình bị nhầm.
 - File `overrides.yaml` cho phép sửa tay (ví dụ `fig_p057_03: diagram`) rồi **chỉ chạy lại bước 3** cho những hình đó, không phải OCR lại.
 
@@ -157,13 +157,13 @@ Thiếu bất kỳ điều kiện nào thì hình đi theo nhánh chuyển đổ
   - Mermaid: kiểm tra cú pháp bằng `@mermaid-js/mermaid-cli`.
   - LaTeX: kiểm tra bằng KaTeX.
 - Tuỳ chọn khi muốn chất lượng cao: dựng HTML thành ảnh bằng Playwright, rồi cho model so với ảnh gốc và chấm điểm.
-- Ảnh gốc để đối chiếu: `<details><summary>Ảnh gốc</summary><img src="assets/…"></details>`. Có thể tắt sau khi đã tin kết quả.
+- Ảnh gốc để đối chiếu: callout gập `> [!quote]- Ảnh gốc` + `> ![Ảnh gốc](assets/…)` (Obsidian không hiện `<img src>` tương đối trong `<details>`). Có thể tắt sau khi đã tin kết quả.
 - Định dạng cho ảnh chụp:
   ```
   > [!info] Ảnh minh hoạ (trang 57)
   > Ảnh chụp một nhóm kiểm toán viên đang họp…
   ```
-  Ngay dưới là `<details>` chứa ảnh gốc.
+  Ngay dưới là callout gập chứa ảnh gốc.
 
 **Bước 4 – Gộp**
 - Dùng lại logic của `merge_marker_batches.py` (đã chạy thử, hoạt động đúng).
@@ -259,8 +259,8 @@ Thứ tự này cố ý **đo trước, xây sau**. Giai đoạn 1 và 2 trả l
 
 | Rủi ro | Mức độ | Cách giảm |
 |---|---|---|
-| Sơ đồ hoặc bảng bị nhầm thành ảnh chụp, nên chỉ còn câu mô tả | **Cao** | 4 lớp tín hiệu, chỉ gán ảnh chụp khi mọi tín hiệu đồng ý (3a). Ảnh gốc giữ trong `<details>`. Lưới ảnh nhỏ trong báo cáo. Sửa tay bằng `overrides.yaml` |
-| Model nhỏ bịa số hoặc nối sai sơ đồ | **Cao** (tài liệu ôn thi) | Prompt cấm đoán và dùng `[?]` khi không rõ. Giữ ảnh gốc trong `<details>`. Tuỳ chọn chấm điểm bằng cách dựng lại hình rồi so sánh. Hình khó thì giữ ảnh |
+| Sơ đồ hoặc bảng bị nhầm thành ảnh chụp, nên chỉ còn câu mô tả | **Cao** | 4 lớp tín hiệu, chỉ gán ảnh chụp khi mọi tín hiệu đồng ý (3a). Ảnh gốc giữ trong callout gập. Lưới ảnh nhỏ trong báo cáo. Sửa tay bằng `overrides.yaml` |
+| Model nhỏ bịa số hoặc nối sai sơ đồ | **Cao** (tài liệu ôn thi) | Prompt cấm đoán và dùng `[?]` khi không rõ. Giữ ảnh gốc trong callout gập. Tuỳ chọn chấm điểm bằng cách dựng lại hình rồi so sánh. Hình khó thì giữ ảnh |
 | Qwen3-VL ở fp16 bị lỗi tràn số trên T4 | Trung bình | Kiểm tra ngay ở Giai đoạn 2. Dự phòng: bản nén 4-bit (GGUF hoặc AWQ), hoặc InternVL3.5-8B |
 | Chưa có benchmark nào đo việc chuyển sơ đồ sang Mermaid | Trung bình | Tự đo trên bộ mẫu ở Giai đoạn 2 |
 | Kaggle hoặc Colab ngắt phiên giữa chừng | Trung bình | Chạy tiếp theo batch (đã có), lưu kết quả xử lý hình theo từng hình |

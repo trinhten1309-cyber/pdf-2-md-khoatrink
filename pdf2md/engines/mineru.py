@@ -1,6 +1,6 @@
 """Engine MinerU 2.x, backend `pipeline` (chạy được trên T4, không cần vLLM).
 
-Lệnh: `mineru -p file.pdf -o out -b pipeline -m ocr|txt|auto -s START -e END`.
+Lệnh (MinerU 2.x, ghim `>=2.6,<3`): `mineru -p file.pdf -o out -b pipeline -m ocr|txt|auto -s START -e END`.
 MinerU ghi `<stem>_content_list.json` với từng khối có `page_idx`; adapter dựng lại
 Markdown từ file này để chèn được dấu trang.
 """

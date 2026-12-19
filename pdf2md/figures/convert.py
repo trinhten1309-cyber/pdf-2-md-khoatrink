@@ -2,7 +2,10 @@
 ảnh chụp (3e).
 
 Kết quả mỗi hình lưu ngay vào `_work/figures/results/<ID>.json`, nên phiên bị ngắt
-thì chạy lại chỉ xử lý các hình còn thiếu. Sửa `overrides.yaml` rồi chạy lại bước
+thì chạy lại chỉ xử lý các hình còn thiếu. Chỉ lưu kết quả xử lý trọn vẹn (kể cả
+"VLM trả sai, giữ ảnh"); lỗi bất ngờ (hết bộ nhớ GPU, mất mạng…) chỉ ghi vào
+`_work/figures/errors.jsonl` để lần chạy sau thử lại hình đó. Nạp VLM thất bại thì
+dừng cả bước thay vì thử lại cho từng hình. Sửa `overrides.yaml` rồi chạy lại bước
 này: hình nào có loại ghi đè khác với kết quả đã lưu sẽ được xử lý lại.
 """
 from __future__ import annotations
@@ -22,6 +25,13 @@ from .vlm import extract_code
 
 LANG_TO_FORMAT = {"html": "html", "mermaid": "mermaid", "latex": "latex", "tex": "latex",
                   "math": "latex", "markdown": "callout", "md": "callout"}
+MAX_CONSECUTIVE_ERRORS = 5  # lỗi bất ngờ liên tiếp: nhiều khả năng lỗi môi trường, dừng lại
+
+
+class VLMLoadError(RuntimeError):
+    """Không nạp được VLM: dừng bước hình, không lưu kết quả cho hình nào."""
+
+
 MAX_TOKENS = {"table": 4096, "chart": 3072, "diagram": 3072, "formula": 1024, "callout": 2048}
 
 
@@ -59,6 +69,24 @@ def save_result(work_dir: Path, res: FigureResult) -> None:
     tmp = d / f"{res.id}.json.tmp"
     tmp.write_text(json.dumps(res.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(d / f"{res.id}.json")
+
+
+def log_error(work_dir: Path, fig_id: str, exc: BaseException) -> None:
+    d = work_dir / "figures"
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "errors.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": fig_id, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "error": repr(exc)}, ensure_ascii=False) + "\n")
+
+
+def _free_gpu_memory() -> None:
+    try:
+        import torch  # type: ignore
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int,
@@ -140,7 +168,10 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
     def get_vlm():
         if not vlm_box:
             print("Đang nạp VLM…", flush=True)
-            vlm_box.append(vlm_factory())
+            try:
+                vlm_box.append(vlm_factory())
+            except Exception as exc:  # noqa: BLE001
+                raise VLMLoadError(f"Không nạp được VLM: {exc!r}") from exc
         return vlm_box[0]
 
     todo = []
@@ -155,14 +186,27 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
             todo.append(fig)
     print(f"Hình: {len(figures)} tổng, {len(todo)} cần xử lý", flush=True)
     t0 = time.time()
+    errors_in_row = 0
     for i, fig in enumerate(todo, 1):
         if deadline is not None and time.time() > deadline:
             print(f"Hết thời gian cho phép: dừng ở {i - 1}/{len(todo)} hình. Chạy lại để làm tiếp.", flush=True)
             break
         try:
             res = process_figure(fig, output_dir, cfg, get_vlm, overrides.get(fig.id), word_counter)
+        except VLMLoadError:
+            raise
         except Exception as exc:  # noqa: BLE001 - lỗi một hình không dừng cả sách
-            res = FigureResult(id=fig.id, kind=KEEP, status=FAILED, errors=[f"lỗi: {exc!r}"])
+            # KHÔNG lưu vào results/: lần chạy sau sẽ thử lại hình này (bản cũ, nếu có, giữ nguyên).
+            log_error(work_dir, fig.id, exc)
+            print(f"  lỗi hình {fig.id}: {exc!r} (sẽ thử lại ở lần chạy sau)", flush=True)
+            _free_gpu_memory()
+            errors_in_row += 1
+            if errors_in_row >= MAX_CONSECUTIVE_ERRORS:
+                print(f"{errors_in_row} hình lỗi liên tiếp: dừng bước hình. Xem _work/figures/errors.jsonl, "
+                      "sửa nguyên nhân rồi chạy lại.", flush=True)
+                break
+            continue
+        errors_in_row = 0
         save_result(work_dir, res)
         results[fig.id] = res
         if i % 10 == 0 or i == len(todo):

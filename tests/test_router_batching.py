@@ -65,3 +65,15 @@ def test_run_batches_two_gpus(tmp_path):
     assert [r["status"] for r in runs] == ["done"] * 4
     gpu_of = {first: gpu for first, _, gpu in FakeEngine.calls}
     assert gpu_of == {0: "0", 2: "1", 4: "0", 6: "1"}
+
+
+def test_done_batch_dirs_skips_overlapping_trial_batches(tmp_path):
+    # Chạy thử `--pages 1-5` rồi chạy cả sách vào cùng thư mục: không được gộp trang 1–5 hai lần.
+    bd = tmp_path / "w" / "batches"
+    for name in ("batch001_p0001-0005", "batch001_p0001-0050", "batch002_p0051-0100",
+                 "batch001_p0120-0121", "batch003_p0101-0110.partial"):
+        (bd / name).mkdir(parents=True)
+        if not name.endswith(".partial"):
+            (bd / name / "DONE").write_text("1\n")
+    names = [p.name for p in done_batch_dirs(tmp_path / "w")]
+    assert names == ["batch001_p0001-0050", "batch002_p0051-0100", "batch001_p0120-0121"]

@@ -7,8 +7,8 @@ dependencies = ["pypdf", "pyyaml", "numpy", "pillow", "lxml"]
 
 [project.optional-dependencies]
 marker = ["marker-pdf==1.10.2"]
-mineru = ["mineru[core]"]
-vlm = ["transformers>=4.57", "accelerate", "torch"]
+mineru = ["mineru[core]>=2.6,<3"]  # adapter viết cho CLI 2.x
+vlm = ["transformers>=4.57,<5", "accelerate", "torch"]
 signals = ["opencv-python-headless", "rapidocr_onnxruntime"]
 office = ["markitdown"]
 samples = ["pypdfium2"]

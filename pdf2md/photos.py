@@ -6,9 +6,14 @@ import mimetypes
 from pathlib import Path
 
 
-def details_block(image: str, label: str) -> str:
-    """Ảnh gốc để đối chiếu (quyết định 3). Một dòng, không dòng trống."""
-    return f'<details><summary>Ảnh gốc ({label})</summary><img src="{image}"></details>'
+def original_block(image: str, label: str) -> str:
+    """Ảnh gốc để đối chiếu (quyết định 3): callout gập của Obsidian, bấm để mở.
+
+    Dùng cú pháp ảnh Markdown thay cho `<details><img src=…>`: Obsidian không phân giải
+    đường dẫn tương đối trong thẻ HTML `<img>`, nên ảnh trong `<details>` có thể không hiện.
+    Trình xem Markdown khác hiển thị khối này thành trích dẫn có ảnh.
+    """
+    return f"> [!quote]- Ảnh gốc ({label})\n> ![Ảnh gốc]({image})"
 
 
 def image_link(fig_id: str, image: str) -> str:
@@ -31,5 +36,5 @@ def render_photo(fig_id: str, image: str, description: str | None, page_label: s
     out = [f"> [!info] Ảnh minh hoạ ({page_label})"] + [f"> {ln}" for ln in lines]
     block = "\n".join(out)
     if keep_original:
-        block += "\n\n" + details_block(image, page_label)
+        block += "\n\n" + original_block(image, page_label)
     return block

@@ -13,6 +13,18 @@ from .engines.base import PAGE_MARK, PAGE_MARK_RE
 
 EDGE_LINES = 2          # số dòng đầu/cuối mỗi trang được xem là vùng header/footer
 MAX_EDGE_LEN = 120      # dòng dài hơn thế thì không phải header/footer
+MIN_DENSITY = 0.4       # header thật lặp trên >= 40% số trang trong khoảng nó xuất hiện
+                        # (header chẵn/lẻ ~50%); nhãn nội dung như "Solution" thì rải rác.
+
+# Nhãn nội dung hay đứng ở đầu/cuối trang trong sách ACCA: KHÔNG BAO GIỜ coi là header.
+# So với dạng chuẩn (_signature: chữ thường, đã bỏ số ở đầu/cuối, vd "Example 3" → "example").
+_CONTENT_LABEL_RE = re.compile(
+    r"^(?:solutions?|suggested solutions?|answers?|required|requirements?|illustrations?|examples?|"
+    r"worked examples?|activit(?:y|ies)|questions?|key terms?|key points?|exam focus points?|"
+    r"exam focus|exam skills?|exam tips?|formulas? to learn|chapter roundup|chapter summary|"
+    r"quick quiz|answers to quick quiz|case study|scenario|notes?|important|step|"
+    r"test your understanding|essential reading|further reading|summary|introduction|"
+    r"real life example|real world example)\b[\s\d.:)(-]*$", re.I)
 
 
 @dataclass
@@ -84,14 +96,29 @@ def is_page_number_line(line: str) -> bool:
     return bool(_PAGE_ONLY_RE.match(_plain(line)))
 
 
-def find_repeated(pages: list[Page], min_pages: int = 3) -> set[str]:
-    """Các dòng (đã chuẩn hoá) lặp ở vùng đầu/cuối của >= min_pages trang."""
-    counts: Counter[str] = Counter()
-    for p in pages:
+def is_content_label(sig: str) -> bool:
+    return bool(_CONTENT_LABEL_RE.match(sig))
+
+
+def find_repeated(pages: list[Page], min_pages: int = 3, min_density: float = MIN_DENSITY) -> set[str]:
+    """Các dòng (đã chuẩn hoá) là header/footer chạy: lặp ở vùng đầu/cuối của >= min_pages
+    trang VÀ dày đặc trong khoảng trang nó xuất hiện (>= min_density). Nhãn nội dung
+    (Solution, Required, Example 3…) không bao giờ được tính."""
+    where: dict[str, list[int]] = {}
+    for pos, p in enumerate(pages):
         lines = p.text.splitlines()
         sigs = {_signature(lines[i]) for i in _edge_positions(p.text)}
-        counts.update(s for s in sigs if len(s) >= 3)
-    return {s for s, c in counts.items() if c >= min_pages}
+        for s in sigs:
+            if len(s) >= 3 and not is_content_label(s):
+                where.setdefault(s, []).append(pos)
+    out = set()
+    for s, positions in where.items():
+        if len(positions) < min_pages:
+            continue
+        span = positions[-1] - positions[0] + 1
+        if len(positions) / span >= min_density:
+            out.add(s)
+    return out
 
 
 def _roman_to_int(s: str) -> int:
@@ -153,13 +180,17 @@ def detect_printed_numbers(pages: list[Page], repeated: set[str]) -> dict[int, s
     return out
 
 
-def strip_headers(pages: list[Page], repeated: set[str]) -> None:
-    """Xoá dòng header/footer lặp và dòng chỉ chứa số trang (chỉ ở vùng đầu/cuối trang)."""
+def strip_headers(pages: list[Page], repeated: set[str]) -> list[tuple[int, str]]:
+    """Xoá dòng header/footer lặp và dòng chỉ chứa số trang (chỉ ở vùng đầu/cuối trang).
+    Trả về các dòng đã xoá (trang PDF từ 0, nội dung dòng) để ghi log soát lại."""
+    removed: list[tuple[int, str]] = []
     for p in pages:
         lines = p.text.splitlines()
         drop = {i for i in _edge_positions(p.text)
                 if is_page_number_line(lines[i]) or _signature(lines[i]) in repeated}
+        removed += [(p.index, lines[i].strip()) for i in sorted(drop)]
         p.text = "\n".join(ln for i, ln in enumerate(lines) if i not in drop).strip()
+    return removed
 
 
 # ------------------------------------------------------------------ chữ
@@ -213,8 +244,9 @@ def page_marker(index: int, printed: str | None, mode: str = "visible", show_pri
 
 
 def process_pages(pages: list[Page], strip: bool = True, printed_offset: int | None = None,
-                  body_start: int | None = None) -> None:
+                  body_start: int | None = None) -> list[tuple[int, str]]:
     """Đọc số trang in, xoá header/footer, nối gạch nối. Sửa `pages` tại chỗ.
+    Trả về các dòng header/footer đã xoá (trang PDF từ 0, dòng).
 
     printed_offset/body_start (tuỳ chọn, từ config): số trang in = trang PDF (từ 1)
     + printed_offset cho các trang từ body_start (trang PDF, từ 1) trở đi; dùng khi
@@ -231,8 +263,8 @@ def process_pages(pages: list[Page], strip: bool = True, printed_offset: int | N
                     printed[p.index] = str(n)
     for p in pages:
         p.printed = printed.get(p.index)
-    if strip:
-        strip_headers(pages, repeated)
+    removed = strip_headers(pages, repeated) if strip else []
     for p in pages:
         p.text = dehyphenate(p.text)
     dehyphenate_across(pages)
+    return removed

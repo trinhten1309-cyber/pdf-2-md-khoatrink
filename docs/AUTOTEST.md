@@ -49,7 +49,7 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
 
-- Lượt 2 (2026-12-19): kernel `khoatrink/pdf2md-sbr-sample` (Marker + hình) đang chờ/chạy với các sửa từ lượt 1.
+- Hướng hiện tại: dùng MinerU cho slide SBR (cấu trúc tốt hơn); Marker chỉ chạy lại nếu MinerU không đạt.
 - So sánh engine (MinerU 1, tắt bước hình, 147 s/30 trang): cấu trúc tốt hơn Marker (không dồn trang, bảng
   sạch, đúng thứ tự đọc); độ phủ chữ so với lớp chữ PDF: Marker 94,6%, MinerU 92,2%. Lỗi riêng của MinerU:
   khung "Your Notes" thành bảng rỗng, dòng chấm thành công thức rác, số trong công thức/bảng OCR sai,
@@ -66,4 +66,4 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 | Lượt | Ngày | Code | Kết quả | Việc đã sửa |
 |---|---|---|---|---|
 | 1 | 2026-12-19 | 2683f83 | 58 phút (Marker 110 s; 41 hình × ~80 s). 3/30 trang bị Marker nhận cả slide thành 1 hình (mất chữ); 30/41 hình là logo/biểu tượng nhỏ, VLM bịa nội dung từ văn bản xung quanh; mmdc không mở được Chrome nên 13 sơ đồ bị loại oan; 2 hình hết bộ nhớ GPU; tiêu đề "## 130 Your Notes" không bị lọc | → lượt 2 |
-| 2 | 2026-12-19 | (xem git log) | đang chạy | Bỏ hình nhỏ (logo, biểu tượng: cạnh < 160 px hoặc < 20 000 px²); trang bị nhận cả thành hình → VLM chép lại trang có đối chiếu lớp chữ PDF (đủ ≥85% chữ, không có số lạ), không đạt thì dùng nguyên lớp chữ; chặn câu trả lời dài cho hình không có chữ; mmdc lỗi môi trường → kiểm tra cơ bản + cài thư viện Chrome; thu nhỏ ảnh theo max_pixels; lọc tiêu đề bắt đầu bằng số trang |
+| 2 | 2026-12-19 | db46d89 (NHẦM: bản cũ) | 58 phút; kernel gắn bản code cũ vì chạy trước khi Kaggle xử lý xong phiên bản mới → như lượt 1, riêng mmdc đã chạy (14 sơ đồ chuyển được). Đã sửa kaggle_ctl: chờ phiên bản mới + kernel tự dừng nếu sai VERSION | Bỏ hình nhỏ (logo, biểu tượng: cạnh < 160 px hoặc < 20 000 px²); trang bị nhận cả thành hình → VLM chép lại trang có đối chiếu lớp chữ PDF (đủ ≥85% chữ, không có số lạ), không đạt thì dùng nguyên lớp chữ; chặn câu trả lời dài cho hình không có chữ; mmdc lỗi môi trường → kiểm tra cơ bản + cài thư viện Chrome; thu nhỏ ảnh theo max_pixels; lọc tiêu đề bắt đầu bằng số trang |

@@ -109,7 +109,7 @@ def cmd_run(args) -> None:
     params = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else {}
     code = (HERE / "remote_run.py").read_text(encoding="utf-8")
     code = code.replace("PARAMS = {}  # noqa: F811 - thay khi đẩy lên Kaggle",
-                        "PARAMS = " + json.dumps(params, ensure_ascii=False), 1)
+                        "PARAMS = json.loads(" + repr(json.dumps(params, ensure_ascii=False)) + ")", 1)
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
         (d / "run.py").write_text(code, encoding="utf-8")

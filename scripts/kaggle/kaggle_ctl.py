@@ -37,8 +37,12 @@ def api():
         # proxy gắn vào header thì bước này luôn sai, nên bỏ qua (header vẫn được xác thực).
         user = os.environ.get("KAGGLE_USERNAME", "me")
         KaggleApi._introspect_token = lambda self, t: user
+    import contextlib
+    import io
+
     a = KaggleApi()
-    a.authenticate()
+    with contextlib.redirect_stdout(io.StringIO()):  # bỏ lời nhắc đăng nhập in ra khi dò token
+        a.authenticate()
     return a
 
 
@@ -64,7 +68,10 @@ def push_folder(ref: str, folder: Path, title: str, message: str) -> None:
 def wait_dataset(a, ref: str, timeout: int = 600) -> None:
     t = time.time()
     while time.time() - t < timeout:
-        st = str(a.dataset_status(ref)).lower()
+        try:
+            st = str(a.dataset_status(ref)).lower()
+        except Exception as exc:  # noqa: BLE001 - lúc mới tạo, Kaggle có thể trả 403/404 một lúc
+            st = f"lỗi tạm: {exc}"
         if "ready" in st:
             print(f"{ref}: sẵn sàng")
             return

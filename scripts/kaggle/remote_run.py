@@ -4,7 +4,8 @@
   input_name   tên file PDF đầu vào (tìm trong /kaggle/input)
   map_name     (tuỳ chọn) sample_map.json đi kèm PDF mẫu
   pages        (tuỳ chọn) '1-5,57' như `--pages`
-  config       (tuỳ chọn) dict đè lên config.yaml, vd {"figures": {"vlm": "..."}}
+  config       (tuỳ chọn) dict đè lên config.yaml, vd {"figures": {"vlm": "..."}, "engine": "mineru"}
+  pip          (tuỳ chọn) danh sách gói cài thêm, vd ["mineru[core]>=2.6,<3"]
 
 Kết quả trong /kaggle/working: output/ (book.md, assets, report.html, _work), run.log, env.txt, run_info.json.
 """
@@ -83,7 +84,13 @@ def main() -> None:
 
     t = time.time()
     py = sys.executable
-    sh(f'{py} -m pip install -q "marker-pdf==1.10.2"')
+    engine = (PARAMS.get("config") or {}).get("engine", "marker")
+    if engine == "marker":
+        sh(f'{py} -m pip install -q "marker-pdf==1.10.2"')
+    else:
+        sh(f"{py} -m pip install -q pypdfium2")
+    for spec in PARAMS.get("pip") or []:
+        sh(f'{py} -m pip install -q "{spec}"')
     sh(f'{py} -m pip install -q "transformers>=4.57,<5" accelerate rapidocr_onnxruntime opencv-python-headless')
     sh(f"{py} -m pip install -q -e {SRC}")
     sh("npm i -g --silent katex @mermaid-js/mermaid-cli")
@@ -94,10 +101,12 @@ def main() -> None:
        f"{libs} && (apt-get install -y -qq libasound2t64 || apt-get install -y -qq libasound2)) > /tmp/apt.log 2>&1;"
        " tail -3 /tmp/apt.log")
     info["steps"]["install_s"] = round(time.time() - t)
-    sh(f"{py} -c \"from importlib.metadata import version as v; import torch; "
-       f"print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.device_count()); "
-       f"[print(p, v(p)) for p in ('marker-pdf', 'surya-ocr', 'transformers', 'accelerate')]\" "
-       f"| tee {WORK}/env.txt")
+    with open("/tmp/versions.py", "w") as f:
+        f.write("import torch\nfrom importlib.metadata import version, PackageNotFoundError\n"
+                "print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.device_count())\n"
+                "for p in ('marker-pdf', 'surya-ocr', 'mineru', 'transformers', 'accelerate'):\n"
+                "    try:\n        print(p, version(p))\n    except PackageNotFoundError:\n        pass\n")
+    sh(f"{py} /tmp/versions.py | tee {WORK}/env.txt")
 
     import yaml  # có sẵn trên Kaggle
 

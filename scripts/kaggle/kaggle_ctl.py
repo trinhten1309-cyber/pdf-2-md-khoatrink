@@ -128,6 +128,8 @@ def cmd_run(args) -> None:
     params = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else {}
     if LAST_CODE.exists() and "code_version" not in params:
         params["code_version"] = LAST_CODE.read_text(encoding="utf-8").strip()  # kernel tự kiểm tra
+    if args.resume_from:
+        params["resume"] = True  # kernel chép output/ của phiên trước (gắn làm kernel source) rồi chạy tiếp
     code = (HERE / "remote_run.py").read_text(encoding="utf-8")
     code = code.replace("PARAMS = {}  # noqa: F811 - thay khi đẩy lên Kaggle",
                         "PARAMS = json.loads(" + repr(json.dumps(params, ensure_ascii=False)) + ")", 1)
@@ -140,7 +142,8 @@ def cmd_run(args) -> None:
             "is_private": True, "enable_gpu": True, "enable_internet": True,
             "machine_shape": "NvidiaTeslaT4",
             "dataset_sources": [s for s in args.datasets.split(",") if s],
-            "competition_sources": [], "kernel_sources": [], "model_sources": [],
+            "competition_sources": [], "model_sources": [],
+            "kernel_sources": [args.resume_from] if args.resume_from else [],
         }
         (d / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
         r = api().kernels_push(str(d))
@@ -195,6 +198,7 @@ def main(argv=None) -> None:
     p.add_argument("--datasets", required=True, help="danh sách owner/slug, cách nhau dấu phẩy")
     p.add_argument("--params")
     p.add_argument("--title")
+    p.add_argument("--resume-from", help="kernel owner/slug có output/ của phiên trước (chạy tiếp sách dài)")
     p.set_defaults(fn=cmd_run)
     for name, fn in (("status", cmd_status), ("wait", cmd_wait), ("output", cmd_output)):
         p = sub.add_parser(name)

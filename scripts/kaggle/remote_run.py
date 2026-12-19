@@ -7,6 +7,8 @@
   config       (tuỳ chọn) dict đè lên config.yaml, vd {"figures": {"vlm": "..."}, "engine": "mineru"}
   pip          (tuỳ chọn) danh sách gói cài thêm, vd ["mineru[core]>=2.6,<3"]
   code_version (tuỳ chọn) mã commit mong đợi; khác với VERSION của code được gắn thì dừng ngay
+  resume       (tuỳ chọn) true: chép output/ của phiên trước (kernel source) vào /kaggle/working rồi chạy
+               tiếp — batch và hình đã xong được bỏ qua (sách dài hơn giới hạn 12 giờ của một phiên)
 
 Kết quả trong /kaggle/working: output/ (book.md, assets, report.html, _work), run.log, env.txt, run_info.json.
 """
@@ -68,6 +70,19 @@ def locate_code() -> None:
         raise SystemExit("Không thấy mã nguồn pdf2md trong /kaggle/input")
     with tarfile.open(arc[0]) as t:
         t.extractall(SRC)
+
+
+def restore_previous_output() -> None:
+    """Chép output/ của phiên trước (gắn qua kernel_sources) để pipeline chạy tiếp."""
+    hits = [h for h in glob.glob("/kaggle/input/**/output/_work", recursive=True)]
+    if not hits:
+        log("resume: không thấy output/_work của phiên trước → chạy từ đầu")
+        return
+    prev = os.path.dirname(hits[0])
+    shutil.copytree(prev, os.path.join(WORK, "output"), dirs_exist_ok=True)
+    n_batches = len(glob.glob(os.path.join(WORK, "output/_work/batches/*/DONE")))
+    n_figs = len(glob.glob(os.path.join(WORK, "output/_work/figures/results/*.json")))
+    log(f"resume: đã chép {prev} ({n_batches} batch xong, {n_figs} hình có kết quả)")
 
 
 def deep_merge(a: dict, b: dict) -> dict:
@@ -137,6 +152,8 @@ def main() -> None:
         log("mmdc không chạy được → chỉ kiểm tra cú pháp Mermaid cơ bản")
         env["PDF2MD_MMDC"] = "none"
     info["mmdc_ok"] = env.get("PDF2MD_MMDC") != "none"
+    if PARAMS.get("resume"):
+        restore_previous_output()
     pages = f" --pages {PARAMS['pages']}" if PARAMS.get("pages") else ""
     t = time.time()
     info["exit_code"] = sh(f"{py} -m pdf2md run -c /tmp/run_config.yaml{pages}", cwd=SRC, env=env)

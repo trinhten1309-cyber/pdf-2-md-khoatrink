@@ -50,7 +50,13 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
 
 - Lượt 2 (2026-12-19): kernel `khoatrink/pdf2md-sbr-sample` (Marker + hình) đang chờ/chạy với các sửa từ lượt 1.
-- So sánh engine: kernel `khoatrink/pdf2md-sbr-mineru` (MinerU 2.x, tắt bước hình) chạy song song.
+- So sánh engine (MinerU 1, tắt bước hình, 147 s/30 trang): cấu trúc tốt hơn Marker (không dồn trang, bảng
+  sạch, đúng thứ tự đọc); độ phủ chữ so với lớp chữ PDF: Marker 94,6%, MinerU 92,2%. Lỗi riêng của MinerU:
+  khung "Your Notes" thành bảng rỗng, dòng chấm thành công thức rác, số trong công thức/bảng OCR sai,
+  mọi tiêu đề cùng cấp "#". Đã sửa (ca0c2a0): bỏ lưới rỗng, `engine_options: {formula: false}`,
+  xếp cấp tiêu đề theo số. MinerU 2 (có bước hình) đang chạy ở kernel `khoatrink/pdf2md-sbr-mineru`.
+- Cách chấm nhanh: so từng trang với lớp chữ PDF mẫu (độ phủ chữ, số không có trong PDF) — xem đoạn
+  script trong lịch sử; nên đưa thành công cụ `pdf2md/tools/fidelity.py`.
   Lý do: Marker trên slide dồn cả trang thành 1 đoạn (mẫu p7, p12, một phần p16, p20), bảng tách từng chữ
   bằng <br/> (p18, p22), trộn bảng với chữ bên cạnh (p18). Params: `{"pip": ["mineru[core]>=2.6,<3"],
   "config": {"engine": "mineru", "figures": {"enabled": false}}}`.

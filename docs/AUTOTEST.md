@@ -49,7 +49,11 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
 
-- Lượt 2 (2026-12-19): đang chạy với các sửa từ lượt 1.
+- Lượt 2 (2026-12-19): kernel `khoatrink/pdf2md-sbr-sample` (Marker + hình) đang chờ/chạy với các sửa từ lượt 1.
+- So sánh engine: kernel `khoatrink/pdf2md-sbr-mineru` (MinerU 2.x, tắt bước hình) chạy song song.
+  Lý do: Marker trên slide dồn cả trang thành 1 đoạn (mẫu p7, p12, một phần p16, p20), bảng tách từng chữ
+  bằng <br/> (p18, p22), trộn bảng với chữ bên cạnh (p18). Params: `{"pip": ["mineru[core]>=2.6,<3"],
+  "config": {"engine": "mineru", "figures": {"enabled": false}}}`.
 
 ## Nhật ký
 

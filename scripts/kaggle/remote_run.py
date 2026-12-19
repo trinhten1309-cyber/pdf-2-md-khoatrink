@@ -1,0 +1,123 @@
+"""Chạy pdf2md trên Kaggle (GPU T4). File này được `kaggle_ctl.py run` đẩy lên làm kernel script.
+
+`kaggle_ctl.py` thay dòng `PARAMS = {}` bên dưới bằng tham số của lượt chạy:
+  input_name   tên file PDF đầu vào (tìm trong /kaggle/input)
+  map_name     (tuỳ chọn) sample_map.json đi kèm PDF mẫu
+  pages        (tuỳ chọn) '1-5,57' như `--pages`
+  config       (tuỳ chọn) dict đè lên config.yaml, vd {"figures": {"vlm": "..."}}
+
+Kết quả trong /kaggle/working: output/ (book.md, assets, report.html, _work), run.log, env.txt, run_info.json.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+PARAMS = {}  # noqa: F811 - thay khi đẩy lên Kaggle
+
+WORK = "/kaggle/working"
+SRC = "/tmp/pdf2md-src"
+LOG = os.path.join(WORK, "run.log")
+T0 = time.time()
+
+
+def log(msg: str) -> None:
+    line = f"[{time.time() - T0:7.0f}s] {msg}"
+    print(line, flush=True)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def sh(cmd: str, cwd: str | None = None, env: dict | None = None) -> int:
+    """Chạy lệnh, chép đầu ra vào run.log."""
+    log(f"$ {cmd}")
+    p = subprocess.Popen(cmd, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, bufsize=1)
+    with open(LOG, "a", encoding="utf-8") as f:
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            f.write(line)
+    code = p.wait()
+    log(f"exit {code}")
+    return code
+
+
+def find_input(name: str) -> str:
+    hits = glob.glob(f"/kaggle/input/**/{glob.escape(name)}", recursive=True)
+    if not hits:
+        raise SystemExit(f"Không thấy {name} trong /kaggle/input")
+    return hits[0]
+
+
+def locate_code() -> None:
+    for py in glob.glob("/kaggle/input/**/pyproject.toml", recursive=True):
+        root = os.path.dirname(py)
+        if os.path.isdir(os.path.join(root, "pdf2md")):
+            shutil.copytree(root, SRC)
+            return
+    arc = glob.glob("/kaggle/input/**/pdf2md-src.tar.gz", recursive=True)
+    if not arc:
+        raise SystemExit("Không thấy mã nguồn pdf2md trong /kaggle/input")
+    with tarfile.open(arc[0]) as t:
+        t.extractall(SRC)
+
+
+def deep_merge(a: dict, b: dict) -> dict:
+    for k, v in b.items():
+        a[k] = deep_merge(dict(a.get(k) or {}), v) if isinstance(v, dict) else v
+    return a
+
+
+def main() -> None:
+    open(LOG, "w").close()
+    info = {"params": PARAMS, "steps": {}}
+    sh("nvidia-smi -L")
+    locate_code()
+    sh("git log --oneline -1 2>/dev/null; cat VERSION 2>/dev/null; ls", cwd=SRC)
+
+    t = time.time()
+    py = sys.executable
+    sh(f'{py} -m pip install -q "marker-pdf==1.10.2"')
+    sh(f'{py} -m pip install -q "transformers>=4.57,<5" accelerate rapidocr_onnxruntime opencv-python-headless')
+    sh(f"{py} -m pip install -q -e {SRC}")
+    sh("npm i -g --silent katex @mermaid-js/mermaid-cli")
+    info["steps"]["install_s"] = round(time.time() - t)
+    sh(f"{py} -c \"from importlib.metadata import version as v; import torch; "
+       f"print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.device_count()); "
+       f"[print(p, v(p)) for p in ('marker-pdf', 'surya-ocr', 'transformers', 'accelerate')]\" "
+       f"| tee {WORK}/env.txt")
+
+    import yaml  # có sẵn trên Kaggle
+
+    cfg = yaml.safe_load(open(os.path.join(SRC, "config.yaml"), encoding="utf-8"))
+    cfg = deep_merge(cfg, PARAMS.get("config") or {})
+    cfg["input_pdf"] = find_input(PARAMS["input_name"])
+    cfg["output_dir"] = os.path.join(WORK, "output")
+    cfg["overrides"] = os.path.join(SRC, "overrides.yaml")
+    with open("/tmp/run_config.yaml", "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, allow_unicode=True)
+    log("config: " + json.dumps(cfg, ensure_ascii=False))
+
+    puppeteer = "/tmp/puppeteer.json"
+    json.dump({"args": ["--no-sandbox"]}, open(puppeteer, "w"))
+    env = dict(os.environ, PDF2MD_PUPPETEER_CONFIG=puppeteer)
+    pages = f" --pages {PARAMS['pages']}" if PARAMS.get("pages") else ""
+    t = time.time()
+    info["exit_code"] = sh(f"{py} -m pdf2md run -c /tmp/run_config.yaml{pages}", cwd=SRC, env=env)
+    info["steps"]["pipeline_s"] = round(time.time() - t)
+
+    if PARAMS.get("map_name"):
+        shutil.copy(find_input(PARAMS["map_name"]), os.path.join(WORK, "output", "sample_map.json"))
+    info["total_s"] = round(time.time() - T0)
+    json.dump(info, open(os.path.join(WORK, "run_info.json"), "w"), indent=1, ensure_ascii=False)
+    log(f"XONG sau {info['total_s']}s, exit {info['exit_code']}")
+
+
+if __name__ == "__main__":
+    main()

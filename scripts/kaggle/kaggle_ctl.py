@@ -1,0 +1,185 @@
+"""Điều khiển Kaggle từ máy khác (vd session Claude Code trên cloud): đẩy code, chạy GPU, lấy kết quả.
+
+Cần Kaggle API token (Settings → API → Generate New Token) trong biến KAGGLE_API_TOKEN.
+Trong session cloud có proxy tự gắn token, đặt KAGGLE_API_TOKEN=proxy-injected.
+
+  python scripts/kaggle/kaggle_ctl.py push-code  --dataset khoatrink/pdf2md-code
+  python scripts/kaggle/kaggle_ctl.py push-files --dataset khoatrink/sbr-samples a.pdf sample_map.json
+  python scripts/kaggle/kaggle_ctl.py run    --kernel khoatrink/pdf2md-sbr-sample \\
+      --datasets khoatrink/pdf2md-code,khoatrink/sbr-samples --params params.json
+  python scripts/kaggle/kaggle_ctl.py status --kernel khoatrink/pdf2md-sbr-sample
+  python scripts/kaggle/kaggle_ctl.py wait   --kernel khoatrink/pdf2md-sbr-sample
+  python scripts/kaggle/kaggle_ctl.py output --kernel khoatrink/pdf2md-sbr-sample --out runs/sbr1
+
+Mọi dataset và kernel tạo ra đều ở chế độ RIÊNG TƯ (sách/slide có bản quyền).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+
+
+def api():
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    if os.environ.get("KAGGLE_API_TOKEN") == "proxy-injected":
+        # CLI kiểm tra token bằng cách gửi chính token trong nội dung yêu cầu; với token do
+        # proxy gắn vào header thì bước này luôn sai, nên bỏ qua (header vẫn được xác thực).
+        user = os.environ.get("KAGGLE_USERNAME", "me")
+        KaggleApi._introspect_token = lambda self, t: user
+    a = KaggleApi()
+    a.authenticate()
+    return a
+
+
+def _exists(a, ref: str) -> bool:
+    owner, slug = ref.split("/")
+    return any(d.ref == ref for d in a.dataset_list(user=owner, search=slug))
+
+
+def push_folder(ref: str, folder: Path, title: str, message: str) -> None:
+    a = api()
+    owner, slug = ref.split("/")
+    meta = {"title": title, "id": ref, "licenses": [{"name": "unknown"}]}
+    (folder / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+    if _exists(a, ref):
+        a.dataset_create_version(str(folder), message, quiet=True, dir_mode="skip")
+        print(f"Đã tạo phiên bản mới cho {ref}")
+    else:
+        a.dataset_create_new(str(folder), public=False, quiet=True, dir_mode="skip")
+        print(f"Đã tạo dataset riêng tư {ref}")
+    wait_dataset(a, ref)
+
+
+def wait_dataset(a, ref: str, timeout: int = 600) -> None:
+    t = time.time()
+    while time.time() - t < timeout:
+        st = str(a.dataset_status(ref)).lower()
+        if "ready" in st:
+            print(f"{ref}: sẵn sàng")
+            return
+        time.sleep(10)
+    print(f"{ref}: chưa sẵn sàng sau {timeout}s (vẫn có thể dùng được sau ít phút)")
+
+
+def cmd_push_code(args) -> None:
+    sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, text=True).strip()
+    dirty = subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=REPO).returncode != 0
+    if dirty:
+        print("CẢNH BÁO: có thay đổi chưa commit; chỉ commit HEAD được đẩy lên.")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        src = tmp / "pdf2md-src"
+        src.mkdir()
+        subprocess.run(f"git archive HEAD | tar -x -C {src}", shell=True, cwd=REPO, check=True)
+        (src / "VERSION").write_text(sha + "\n", encoding="utf-8")
+        up = tmp / "upload"
+        up.mkdir()
+        shutil.make_archive(str(up / "pdf2md-src"), "gztar", root_dir=src)
+        push_folder(args.dataset, up, "pdf2md code", f"code {sha}")
+    print(f"Đã đẩy code {sha}")
+
+
+def cmd_push_files(args) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        up = Path(tmp)
+        for f in args.files:
+            shutil.copy(f, up / Path(f).name)
+        push_folder(args.dataset, up, args.title or args.dataset.split("/")[1], args.message)
+
+
+def cmd_run(args) -> None:
+    params = json.loads(Path(args.params).read_text(encoding="utf-8")) if args.params else {}
+    code = (HERE / "remote_run.py").read_text(encoding="utf-8")
+    code = code.replace("PARAMS = {}  # noqa: F811 - thay khi đẩy lên Kaggle",
+                        "PARAMS = " + json.dumps(params, ensure_ascii=False), 1)
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "run.py").write_text(code, encoding="utf-8")
+        meta = {
+            "id": args.kernel, "title": args.title or args.kernel.split("/")[1],
+            "code_file": "run.py", "language": "python", "kernel_type": "script",
+            "is_private": True, "enable_gpu": True, "enable_internet": True,
+            "machine_shape": "NvidiaTeslaT4",
+            "dataset_sources": [s for s in args.datasets.split(",") if s],
+            "competition_sources": [], "kernel_sources": [], "model_sources": [],
+        }
+        (d / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        r = api().kernels_push(str(d))
+        print("Đã đẩy kernel:", getattr(r, "url", r), "| lỗi:", getattr(r, "error", None) or "không")
+
+
+def _status(a, kernel: str) -> tuple[str, str]:
+    r = a.kernels_status(kernel)
+    st = str(getattr(r, "status", r)).split(".")[-1].lower()
+    return st, getattr(r, "failure_message", "") or ""
+
+
+def cmd_status(args) -> None:
+    st, msg = _status(api(), args.kernel)
+    print(st, msg)
+
+
+def cmd_wait(args) -> None:
+    a = api()
+    t = time.time()
+    while True:
+        st, msg = _status(a, args.kernel)
+        print(f"[{time.time() - t:6.0f}s] {st} {msg}", flush=True)
+        if any(k in st for k in ("complete", "error", "cancel")):
+            sys.exit(0 if "complete" in st else 1)
+        if time.time() - t > args.timeout:
+            sys.exit(2)
+        time.sleep(args.interval)
+
+
+def cmd_output(args) -> None:
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    api().kernels_output(args.kernel, str(out), force=True, quiet=True)
+    print(f"Đã tải kết quả về {out}")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="kaggle_ctl")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("push-code")
+    p.add_argument("--dataset", required=True)
+    p.set_defaults(fn=cmd_push_code)
+    p = sub.add_parser("push-files")
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--title")
+    p.add_argument("--message", default="update")
+    p.add_argument("files", nargs="+")
+    p.set_defaults(fn=cmd_push_files)
+    p = sub.add_parser("run")
+    p.add_argument("--kernel", required=True)
+    p.add_argument("--datasets", required=True, help="danh sách owner/slug, cách nhau dấu phẩy")
+    p.add_argument("--params")
+    p.add_argument("--title")
+    p.set_defaults(fn=cmd_run)
+    for name, fn in (("status", cmd_status), ("wait", cmd_wait), ("output", cmd_output)):
+        p = sub.add_parser(name)
+        p.add_argument("--kernel", required=True)
+        if name == "wait":
+            p.add_argument("--interval", type=int, default=60)
+            p.add_argument("--timeout", type=int, default=6 * 3600)
+        if name == "output":
+            p.add_argument("--out", required=True)
+        p.set_defaults(fn=fn)
+    args = ap.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

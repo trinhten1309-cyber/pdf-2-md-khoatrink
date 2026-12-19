@@ -47,6 +47,8 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 
 ## Trạng thái
 
+- Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
+
 - Lượt 1 (2026-12-19): đẩy code `2683f83`, kernel `khoatrink/pdf2md-sbr-sample` đang chạy.
 
 ## Nhật ký

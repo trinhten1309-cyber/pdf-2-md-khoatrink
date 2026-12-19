@@ -71,3 +71,14 @@ def test_time_budget_defers(tmp_path):
     runs = run_batches(get_engine("fake"), pdf, plan_batches(4, 2), tmp_path / "w", False, gpus=0,
                        deadline=0.0)
     assert [r["status"] for r in runs] == ["deferred", "deferred"]
+
+
+def test_mineru_drops_empty_notes_table():
+    from pdf2md.engines.mineru import content_list_to_markdown, table_is_empty
+
+    notes = "<table><tr><td>Your Notes</td></tr>" + "<tr><td></td></tr>" * 12 + "</table>"
+    real = "<table><tr><td>Year</td><td>Liability</td></tr><tr><td>1</td><td>7,860</td></tr></table>"
+    assert table_is_empty(notes) and not table_is_empty(real)
+    md, _ = content_list_to_markdown([{"type": "table", "table_body": notes, "page_idx": 0},
+                                      {"type": "table", "table_body": real, "page_idx": 0}], 0, 0)
+    assert "Your Notes" not in md and "7,860" in md

@@ -112,3 +112,16 @@ def test_heading_with_page_number_is_running_header():
     pages = [Page(i, f"## **{100 + i}** *Your Notes*\n\n## Activity {i}\n\nBody {i}.") for i in range(5)]
     process_pages(pages)
     assert all("Your Notes" not in p.text and f"## Activity {p.index}" in p.text for p in pages)
+
+
+def test_level_flat_headings_by_numbering():
+    from pdf2md.pages import level_headings_by_numbering
+
+    md = ("# CHAPTER 6: LEASES\n\n# III. LESSEE ACCOUNTING\n\n# 2. Lease liability\n\n# 3.1\n\n"
+          "# Initial measurement\n\ntext\n\n# Example 5 (Answer)\n\nmore")
+    out = level_headings_by_numbering(md)
+    assert out.splitlines()[0] == "# CHAPTER 6: LEASES"
+    assert "## III. LESSEE ACCOUNTING" in out and "### 2. Lease liability" in out
+    assert "#### 3.1 Initial measurement" in out and "##### Example 5 (Answer)" in out
+    mixed = "# A\n\n## B\n\n### C\n\n## D"
+    assert level_headings_by_numbering(mixed) == mixed

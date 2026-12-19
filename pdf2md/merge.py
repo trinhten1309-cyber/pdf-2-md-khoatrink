@@ -18,7 +18,8 @@ from pathlib import Path
 
 from .engines.base import PAGE_MARK_RE, read_blocks
 from .figures.types import CONVERTED, DECOR, DESCRIBED, PHOTO, Figure, FigureResult
-from .pages import Page, join_pages, normalize_headings, page_marker, process_pages, split_pages
+from .pages import (Page, join_pages, level_headings_by_numbering, normalize_headings, page_marker,
+                    process_pages, split_pages)
 from .photos import image_link, original_block, render_photo
 
 FIG_TOKEN = "<!-- pdf2md:figure {} -->"
@@ -89,7 +90,10 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
 
         p.text = MD_IMG_RE.sub(repl, p.text)
 
-    raw = normalize_headings(join_pages(pages))
+    raw = join_pages(pages)
+    if pcfg.get("heading_levels", "auto") != "off":
+        raw = level_headings_by_numbering(raw)
+    raw = normalize_headings(raw)
     raw = re.sub(r"\n{3,}", "\n\n", raw)
 
     n_ctx = int(cfg.get("figures", {}).get("context_chars", 500))

@@ -7,6 +7,7 @@ Markdown từ file này để chèn được dấu trang.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -18,6 +19,15 @@ def _page_offset(page_ids: list[int], first: int, last: int) -> int:
     if page_ids and first > 0 and min(page_ids) < first and max(page_ids) <= last - first:
         return first
     return 0
+
+
+_CELL_RE = re.compile(r"<t[dh][^>]*>(.*?)</t[dh]>", re.S | re.I)
+
+
+def table_is_empty(body: str) -> bool:
+    """Lưới gần như rỗng (vd khung "Your Notes" kẻ dòng của slide): >= 4 ô nhưng <= 1 ô có chữ."""
+    cells = [re.sub(r"<[^>]+>", "", c).strip() for c in _CELL_RE.findall(body)]
+    return len(cells) >= 4 and len([c for c in cells if c]) <= 1
 
 
 def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[str, list[Block]]:
@@ -51,6 +61,8 @@ def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[
             img = it.get("img_path")
             if caps:
                 parts.append("\n".join(caps))
+            if body and table_is_empty(body):
+                continue  # khung ghi chú kẻ dòng, không phải bảng
             if body:
                 parts.append(body.replace("\n\n", "\n"))
             elif img:
@@ -67,7 +79,9 @@ def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[
 
 @register("mineru")
 class MinerUEngine(Engine):
-    """Tuỳ chọn: backend (mặc định pipeline), lang (mặc định en), extra_args."""
+    """Tuỳ chọn: backend (mặc định pipeline), lang (mặc định en), formula/table (mặc định true),
+    extra_args. Với PDF có sẵn lớp chữ (slide) nên đặt formula: false: nhận dạng công thức bằng ảnh
+    đọc sai số liệu và biến dòng chấm điền đáp án thành công thức rác."""
 
     def run(self, pdf, first, last, out_dir, *, force_ocr, env, log_file):
         with tempfile.TemporaryDirectory(prefix="mineru_", dir=out_dir.parent) as tmp:
@@ -78,6 +92,8 @@ class MinerUEngine(Engine):
                 "-m", "ocr" if force_ocr else "txt",
                 "-s", str(first), "-e", str(last),
                 "-l", self.options.get("lang", "en"),
+                "-f", str(self.options.get("formula", True)).lower(),
+                "-t", str(self.options.get("table", True)).lower(),
             ] + list(self.options.get("extra_args", []))
             code = run_logged(cmd, log_file, env=env)
             if code != 0:

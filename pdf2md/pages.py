@@ -219,6 +219,39 @@ def dehyphenate_across(pages: list[Page]) -> None:
 _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$", re.M)
 
 
+_NUMBERED_HEADINGS = [  # (mẫu đầu tiêu đề, cấp); mẫu sâu hơn đứng trước
+    (re.compile(r"^(?:chapter|part)\s+\w+", re.I), 1),
+    (re.compile(r"^\d+\.\d+\.\d+\.?\s+\S"), 5),
+    (re.compile(r"^\d+\.\d+\.?\s+\S"), 4),
+    (re.compile(r"^\d+\.\s+\S"), 3),
+    (re.compile(r"^[IVXL]+\.\s+\S"), 2),
+]
+
+
+def level_headings_by_numbering(md: str) -> str:
+    """Engine cho mọi tiêu đề cùng một cấp (vd MinerU: toàn "#"): đặt cấp theo cách đánh số
+    CHAPTER → #, "II." → ##, "3." → ###, "3.1" → ####; tiêu đề không số thấp hơn tiêu đề có số
+    gần nhất một cấp. Gộp tiêu đề chỉ có số với tiêu đề ngay sau ("# 3.1" + "# Initial…").
+    Không đổi gì nếu các tiêu đề đã có nhiều cấp."""
+    md = re.sub(r"^(#{1,6})[ \t]+((?:\d+\.)*\d+\.?)[ \t]*\n\s*\n#{1,6}[ \t]+(.+)$", r"\1 \2 \3", md, flags=re.M)
+    heads = list(_HEADING_RE.finditer(md))
+    if not heads or Counter(len(m.group(1)) for m in heads).most_common(1)[0][1] < 0.8 * len(heads):
+        return md
+    last = 1
+
+    def sub(m: re.Match) -> str:
+        nonlocal last
+        title = m.group(2).strip()
+        plain = re.sub(r"[*_`]", "", title)
+        for rx, lvl in _NUMBERED_HEADINGS:
+            if rx.match(plain):
+                last = lvl
+                return "#" * lvl + " " + title
+        return "#" * min(last + 1, 6) + " " + title
+
+    return _HEADING_RE.sub(sub, md)
+
+
 def normalize_headings(md: str) -> str:
     """Dồn cấp tiêu đề cho liên tục (vd chỉ dùng 2,3,5 → 1,2,3) và bỏ ** thừa."""
     levels = sorted({len(m.group(1)) for m in _HEADING_RE.finditer(md)})

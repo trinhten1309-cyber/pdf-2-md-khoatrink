@@ -125,3 +125,36 @@ def test_level_flat_headings_by_numbering():
     assert "#### 3.1 Initial measurement" in out and "##### Example 5 (Answer)" in out
     mixed = "# A\n\n## B\n\n### C\n\n## D"
     assert level_headings_by_numbering(mixed) == mixed
+
+
+def test_number_only_heading_merges_with_title_line_or_heading():
+    from pdf2md.pages import merge_number_only_headings
+
+    md = "# 5.3\n\nAccounting treatment for impairment of cash-generating units\n\n# 5.3.2. Impairment loss"
+    assert merge_number_only_headings(md).startswith(
+        "# 5.3 Accounting treatment for impairment of cash-generating units\n\n# 5.3.2.")
+    md = "# 1.3\n\n<!-- pdf2md:figure fig_p022_01 -->\n\n# Summary\n\nBody."
+    assert merge_number_only_headings(md) == "# 1.3 Summary\n\n<!-- pdf2md:figure fig_p022_01 -->\n\nBody."
+    md = "# 2.1\n\nThis is a full sentence of body text that ends with a period."
+    assert merge_number_only_headings(md) == md
+
+
+def test_split_joined_words_uses_page_text_layer():
+    from pdf2md.textfix import split_joined_words, vocabulary
+
+    page = ("Fair value method (as known as full fair value method) NCI is valued at fair value of S\u2019s "
+            "shares. Lease liability Fair value of asset 787,800 900,000 right-of-\nuse asset fullness")
+    v = vocabulary(page)
+    md = ("<td>as known as fullfair value</td><td>S\u2019sshares</td>\n"
+          "Lease liabilityFair value = 600,000 x 787,800900,000\nthe right-ofuse asset; fullness stays")
+    out = split_joined_words(md, v)
+    assert "full fair" in out and "S\u2019s shares" in out and "liability Fair" in out
+    assert "787,800 900,000" in out and "right-of-use" in out and "fullness stays" in out
+    assert "<td>" in out and split_joined_words("![](images/fullfair.png)", v) == "![](images/fullfair.png)"
+
+
+def test_clean_mineru_table_html():
+    from pdf2md.engines.mineru import clean_table_html
+
+    assert clean_table_html('<td rowspan=1 colspan=1>S&#x27;s</td><td colspan="2">x</td>') == \
+        "<td>S's</td><td colspan=\"2\">x</td>"

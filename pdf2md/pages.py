@@ -228,12 +228,58 @@ _NUMBERED_HEADINGS = [  # (mẫu đầu tiêu đề, cấp); mẫu sâu hơn đ�
 ]
 
 
+_NUM_ONLY_RE = re.compile(r"^(#{1,6})[ \t]+((?:\d+\.)*\d+\.?)[ \t]*$")
+_FIG_MARKER_RE = re.compile(r"^<!-- pdf2md:figure \S+ -->$")
+
+
+def _title_like(line: str) -> bool:
+    """Dòng thường có thể là phần chữ của tiêu đề: ngắn, không kết thúc bằng dấu câu, không phải
+    bảng/danh sách/ảnh."""
+    t = line.strip()
+    if not t or t[0] in "<|!>-*+$" or re.match(r"\d+[.)]\s", t):
+        return False
+    return len(t.split()) <= 14 and not t.endswith((".", ":", ";", ","))
+
+
+def merge_number_only_headings(md: str) -> str:
+    """Gộp tiêu đề chỉ có số ("# 5.3") với phần chữ ngay sau: tiêu đề kế tiếp, hoặc một dòng ngắn
+    mà engine không nhận là tiêu đề. Bỏ qua dấu hình nằm giữa (biểu tượng nhỏ); dấu hình được
+    chuyển xuống dưới tiêu đề đã gộp."""
+    lines = md.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        m = _NUM_ONLY_RE.match(lines[i])
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        j, markers = i + 1, []
+        while j < len(lines) and (not lines[j].strip() or _FIG_MARKER_RE.match(lines[j].strip())):
+            if lines[j].strip():
+                markers.append(lines[j].strip())
+            j += 1
+        if j < len(lines):
+            nxt = lines[j]
+            h = _HEADING_RE.match(nxt)
+            title = h.group(2).strip() if h else (nxt.strip() if _title_like(nxt) else None)
+            if title and not _NUM_ONLY_RE.match(nxt):
+                out.append(f"{m.group(1)} {m.group(2)} {title}")
+                for mk in markers:
+                    out += ["", mk]
+                i = j + 1
+                continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def level_headings_by_numbering(md: str) -> str:
     """Engine cho mọi tiêu đề cùng một cấp (vd MinerU: toàn "#"): đặt cấp theo cách đánh số
     CHAPTER → #, "II." → ##, "3." → ###, "3.1" → ####; tiêu đề không số thấp hơn tiêu đề có số
     gần nhất một cấp. Gộp tiêu đề chỉ có số với tiêu đề ngay sau ("# 3.1" + "# Initial…").
     Không đổi gì nếu các tiêu đề đã có nhiều cấp."""
-    md = re.sub(r"^(#{1,6})[ \t]+((?:\d+\.)*\d+\.?)[ \t]*\n\s*\n#{1,6}[ \t]+(.+)$", r"\1 \2 \3", md, flags=re.M)
+    md = merge_number_only_headings(md)
     heads = list(_HEADING_RE.finditer(md))
     if not heads or Counter(len(m.group(1)) for m in heads).most_common(1)[0][1] < 0.8 * len(heads):
         return md

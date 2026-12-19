@@ -23,6 +23,9 @@ PHOTO_THRESHOLDS = {
     "min_colors": 150,          # ảnh chụp có nhiều màu (đếm trên lưới màu 16 mức/kênh)
     "max_flat_ratio": 0.55,     # sơ đồ có nhiều vùng màu phẳng
     "max_line_density": 0.012,  # sơ đồ/bảng/biểu đồ có nhiều đường thẳng ngang/dọc
+    "strong_flat_ratio": 0.35,  # ảnh rất "nhiễu" (ảnh chụp thành phố…): nới hai ngưỡng dưới
+    "strong_min_colors": 100,
+    "strong_max_line_density": 0.03,
 }
 
 
@@ -90,6 +93,22 @@ def _line_mask(gray: np.ndarray, min_len: int, edge: float = 40.0) -> np.ndarray
     return _long_runs(horiz, min_len, 1) | _long_runs(vert, min_len, 0)
 
 
+def horizontal_ink_ratio(path: str | Path, min_row_fill: float = 0.3, ink_delta: int = 30) -> float:
+    """Tỉ lệ "mực" nằm trên các hàng phủ gần hết chiều ngang (dòng kẻ, dòng chấm để viết).
+
+    ~1.0: hình chỉ gồm các đường ngang (vùng trống cho người học ghi chép);
+    sơ đồ có khung/mũi tên có nhiều nét dọc nên thấp hơn rõ rệt. Hình trống trơn → 1.0.
+    """
+    g = _gray(load_image(path)).astype(np.int16)
+    bg = int(np.bincount(g.ravel().clip(0, 255)).argmax())
+    ink = np.abs(g - bg) > ink_delta
+    total = int(ink.sum())
+    if total == 0:
+        return 1.0
+    rows = ink.mean(axis=1) >= min_row_fill
+    return float(ink[rows].sum()) / total
+
+
 def image_features(path: str | Path) -> ImageFeatures:
     rgb = load_image(path)
     h, w = rgb.shape[:2]
@@ -114,7 +133,12 @@ def features_look_like_photo(f: ImageFeatures, thresholds: dict | None = None) -
     t = {**PHOTO_THRESHOLDS, **(thresholds or {})}
     # Ảnh scan đen trắng: số màu thấp kể cả với ảnh chụp, nên bỏ điều kiện màu
     colors_ok = f.is_grayscale or f.n_colors >= t["min_colors"]
-    return colors_ok and f.flat_ratio <= t["max_flat_ratio"] and f.line_density <= t["max_line_density"]
+    if colors_ok and f.flat_ratio <= t["max_flat_ratio"] and f.line_density <= t["max_line_density"]:
+        return True
+    # Ảnh chụp rõ ràng (gần như không có vùng phẳng) nhưng có nhiều cạnh thẳng, ví dụ toà nhà:
+    # nới ngưỡng màu và đường thẳng. Sơ đồ/bảng luôn có nhiều vùng màu phẳng nên không lọt vào đây.
+    return (f.flat_ratio <= t["strong_flat_ratio"] and f.n_colors >= t["strong_min_colors"]
+            and f.line_density <= t["strong_max_line_density"])
 
 
 # ---------------------------------------------------------------- số chữ trong hình

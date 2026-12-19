@@ -9,6 +9,7 @@ số lạ được đưa lên đầu danh sách để soát tay.
 from __future__ import annotations
 
 import argparse
+import html
 import re
 from pathlib import Path
 
@@ -24,7 +25,9 @@ def split_book(md: str) -> dict[int, str]:
     md = _IMG_RE.sub(" ", _ORIGINAL_RE.sub("", md))
     md = re.sub(r"\$+([^$]*)\$+", r"\1", md)
     parts = _MARK_RE.split(md)
-    return {int(parts[i]) - 1: parts[i + 1] for i in range(1, len(parts), 2)}
+    # bỏ thẻ HTML và giải mã thực thể: "&#x27;" không được tính thành số "27"
+    return {int(parts[i]) - 1: html.unescape(re.sub(r"<[^>]+>", " ", parts[i + 1]))
+            for i in range(1, len(parts), 2)}
 
 
 def page_texts(pdf: Path) -> list[str]:
@@ -34,10 +37,25 @@ def page_texts(pdf: Path) -> list[str]:
     return [doc[i].get_textpage().get_text_range() for i in range(len(doc))]
 
 
+def running_header(text: str) -> str:
+    """Các dòng giống tên chương in ở góc trang (VIẾT HOA, ngắn, không đánh số mục) mà engine bỏ
+    như header. Tiêu đề mục có số ("III. EQUITY ACCOUNTING") không bị tính vào đây."""
+    out = []
+    for ln in text.splitlines():
+        body = re.sub(r"^\d{1,4}\s+|\s+\d{1,4}$", "", ln.strip())
+        if body and body.isupper() and len(body.split()) <= 6 and not re.match(r"^([IVXL]+\.|\d)", body):
+            out.append(ln.strip())
+    return "\n".join(out)
+
+
 def score(pdf_pages: list[str], md_pages: dict[int, str]) -> list[dict]:
     rows = []
     for i, text in enumerate(pdf_pages):
         ref = _tokens(text)
+        head = running_header(text)
+        if head:  # không tính là thiếu nếu chỉ có ở dòng header
+            rest = "\n".join(ln for ln in text.splitlines() if ln.strip() not in head.splitlines())
+            ref -= _tokens(head) - _tokens(rest)
         out = _tokens(md_pages.get(i, ""))
         # Số trang in ("130") có thể đã bị xoá cùng header: không tính là thiếu.
         ref = {t for t in ref if not re.fullmatch(r"\d{1,4}", t) or t in out}

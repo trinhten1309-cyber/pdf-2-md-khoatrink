@@ -30,6 +30,14 @@ def table_is_empty(body: str) -> bool:
     return len(cells) >= 4 and len([c for c in cells if c]) <= 1
 
 
+def clean_table_html(body: str) -> str:
+    """Bỏ thuộc tính thừa rowspan=1/colspan=1 và mã thực thể dấu nháy (&#x27; làm lẫn số "27")."""
+    body = re.sub(r'\s(?:rowspan|colspan)=(?:"1"|1)(?=[\s>])', "", body)
+    for ent, ch in (("&#x27;", "'"), ("&#39;", "'"), ("&quot;", '"'), ("&#x2F;", "/")):
+        body = body.replace(ent, ch)
+    return body
+
+
 def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[str, list[Block]]:
     offset = _page_offset([int(it.get("page_idx", 0)) for it in items], first, last)
     parts: list[str] = []
@@ -64,7 +72,7 @@ def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[
             if body and table_is_empty(body):
                 continue  # khung ghi chú kẻ dòng, không phải bảng
             if body:
-                parts.append(body.replace("\n\n", "\n"))
+                parts.append(clean_table_html(body).replace("\n\n", "\n"))
             elif img:
                 name = Path(img).name
                 parts.append(f"![](images/{name})")

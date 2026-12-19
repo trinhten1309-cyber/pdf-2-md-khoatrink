@@ -51,15 +51,15 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 
 - Hướng hiện tại: dùng MinerU cho slide SBR (cấu trúc tốt hơn); Marker chỉ chạy lại nếu MinerU không đạt.
 - So sánh engine (MinerU 1, tắt bước hình, 147 s/30 trang): cấu trúc tốt hơn Marker (không dồn trang, bảng
-  sạch, đúng thứ tự đọc); độ phủ chữ so với lớp chữ PDF: Marker 94,6%, MinerU 92,2%. Lỗi riêng của MinerU:
-  khung "Your Notes" thành bảng rỗng, dòng chấm thành công thức rác, số trong công thức/bảng OCR sai,
-  mọi tiêu đề cùng cấp "#". Đã sửa (ca0c2a0): bỏ lưới rỗng, `engine_options: {formula: false}`,
-  xếp cấp tiêu đề theo số. MinerU 2 (có bước hình) đang chạy ở kernel `khoatrink/pdf2md-sbr-mineru`.
-- Cách chấm nhanh: so từng trang với lớp chữ PDF mẫu (độ phủ chữ, số không có trong PDF) — xem đoạn
-  script trong lịch sử; nên đưa thành công cụ `pdf2md/tools/fidelity.py`.
-  Lý do: Marker trên slide dồn cả trang thành 1 đoạn (mẫu p7, p12, một phần p16, p20), bảng tách từng chữ
-  bằng <br/> (p18, p22), trộn bảng với chữ bên cạnh (p18). Params: `{"pip": ["mineru[core]>=2.6,<3"],
-  "config": {"engine": "mineru", "figures": {"enabled": false}}}`.
+  sạch, đúng thứ tự đọc). Lý do bỏ Marker cho slide: dồn cả trang thành 1 đoạn, bảng tách từng chữ bằng
+  <br/>, trộn bảng với chữ bên cạnh.
+- Chấm điểm: `python -m pdf2md.tools.fidelity --pdf <mẫu.pdf> --md <output.md> --map <sample_map.json>`
+  (độ phủ chữ so với lớp chữ PDF, bỏ qua tên chương ở góc trang; số có trong Markdown mà PDF không có).
+  Chấm lại theo thước đo hiện tại: Marker lượt 1 96,7% / 41 số lạ; MinerU 1 94,6% / 2; MinerU 2 98,5% / 3.
+- Params MinerU: `{"input_name": "sbr_sample.pdf", "map_name": "sample_map.json", "pip": ["mineru[core]>=2.6,<3"],
+  "config": {"engine": "mineru", "engine_options": {"formula": false}, "time_budget_hours": 3}}`.
+- Còn lại cần xem: tốc độ VLM (Qwen3-VL-8B chia 2×T4 rất chậm; nếu vẫn chậm thử 4B mỗi GPU một bản),
+  số OCR sai trong một số bảng của MinerU (p748 "1.0× Year"), phân số trong dòng chữ bị dồn ("787,800 900,000").
 
 ## Nhật ký
 
@@ -67,3 +67,4 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 |---|---|---|---|---|
 | 1 | 2026-12-19 | 2683f83 | 58 phút (Marker 110 s; 41 hình × ~80 s). 3/30 trang bị Marker nhận cả slide thành 1 hình (mất chữ); 30/41 hình là logo/biểu tượng nhỏ, VLM bịa nội dung từ văn bản xung quanh; mmdc không mở được Chrome nên 13 sơ đồ bị loại oan; 2 hình hết bộ nhớ GPU; tiêu đề "## 130 Your Notes" không bị lọc | → lượt 2 |
 | 2 | 2026-12-19 | db46d89 (NHẦM: bản cũ) | 58 phút; kernel gắn bản code cũ vì chạy trước khi Kaggle xử lý xong phiên bản mới → như lượt 1, riêng mmdc đã chạy (14 sơ đồ chuyển được). Đã sửa kaggle_ctl: chờ phiên bản mới + kernel tự dừng nếu sai VERSION | Bỏ hình nhỏ (logo, biểu tượng: cạnh < 160 px hoặc < 20 000 px²); trang bị nhận cả thành hình → VLM chép lại trang có đối chiếu lớp chữ PDF (đủ ≥85% chữ, không có số lạ), không đạt thì dùng nguyên lớp chữ; chặn câu trả lời dài cho hình không có chữ; mmdc lỗi môi trường → kiểm tra cơ bản + cài thư viện Chrome; thu nhỏ ảnh theo max_pixels; lọc tiêu đề bắt đầu bằng số trang |
+| MinerU 2 | 2026-12-19 | ca0c2a0 | 46 phút (MinerU 109 s; 17 hình, ~350 s mỗi hình cần VLM). Độ phủ 98,5%, 3 số lạ. Hình: 10 logo bỏ đúng; 4 "hình" là dòng kẻ/dòng chấm để viết và cả khung "Your Notes" → VLM sinh hàng nghìn thẻ <div> rỗng (nguyên nhân chậm); ảnh bìa thành phố bị coi là sơ đồ → "Not a diagram"; sơ đồ không chữ p312 thử 2 lần rồi giữ ảnh. Chữ: ô bảng dính liền ("fullfair", "S'sshares"), "&#x27;" thành số "27"; tiêu đề chỉ có số ("5.3") tách khỏi phần chữ | Bỏ vùng dòng kẻ trống (xám, ≤8 màu, ≥93% nét là đường ngang, ≤2 chữ) và dải mỏng (< 40 px) không gọi VLM; ảnh chụp "rõ ràng" (ít vùng phẳng) được nới ngưỡng màu/đường thẳng; hình không có chữ nào → giữ ảnh, không gọi VLM; giới hạn token theo số chữ trong hình (384 + 24/chữ); câu trả lời "Not a diagram"/rỗng → lỗi; tách chữ dính liền bằng lớp chữ PDF; làm sạch HTML bảng MinerU; gộp tiêu đề chỉ có số với dòng sau; ghi thời gian từng hình |

@@ -229,3 +229,78 @@ def test_page_conversion_falls_back_to_text_layer(tmp_path):
     res = FigureResult(id=fig.id, kind="page", status="kept")
     convert_page(ScriptedVLM(lambda i, p: "```markdown\n# Made up 9,999\n```"), "page.png", fig, PAGE_TEXT, 1, res)
     assert res.status == CONVERTED and res.signals["fallback"] == "text_layer" and "Dr Land" in res.output
+
+
+def test_blank_ruled_lines_are_decoration_without_vlm(tmp_path):
+    from PIL import Image, ImageDraw
+
+    from pdf2md.figures.convert import process_figures
+    from pdf2md.figures.types import DECOR, Figure
+
+    out = tmp_path / "out"
+    (out / "assets").mkdir(parents=True)
+    im = Image.new("RGB", (470, 800), "white")  # khung "Your Notes": chỉ có dòng kẻ ngang
+    d = ImageDraw.Draw(im)
+    for y in range(40, 800, 35):
+        d.line([(0, y), (470, y)], fill=(160, 160, 160), width=2)
+    im.save(out / "assets" / "fig_p001_01.png")
+    figs = [Figure("fig_p001_01", 0, "Picture", "assets/fig_p001_01.png", words=1)]
+
+    def no_vlm():
+        raise AssertionError("không được gọi VLM cho vùng dòng kẻ trống")
+
+    res = process_figures(figs, out, tmp_path / "work", {"figures": {}}, no_vlm)
+    assert res["fig_p001_01"].kind == DECOR and res["fig_p001_01"].signals["blank_lines"]
+
+
+def test_thin_strip_is_decoration(tmp_path):
+    from PIL import Image
+
+    from pdf2md.figures.convert import classify_by_size
+    from pdf2md.figures.types import DECOR, Figure
+
+    p = tmp_path / "strip.png"
+    Image.new("RGB", (900, 30), "white").save(p)
+    kind, _ = classify_by_size(str(p), Figure("f", 0, "Picture", "strip.png"), {}, None)
+    assert kind == DECOR
+
+
+def test_textless_structured_figure_is_kept_without_conversion(tmp_path):
+    from pdf2md.figures.convert import process_figures
+    from pdf2md.figures.types import KEPT
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    out, figs = _one_figure(tmp_path)
+    figs[0].words = 0
+    asked = []
+
+    def vlm(image, prompt):
+        asked.append(prompt)
+        return '{"has_text": false, "has_grid": false, "has_boxes_arrows": true, "has_axes": false, ' \
+               '"is_real_photo": false}'
+
+    res = process_figures(figs, out, tmp_path / "work", {"figures": {}}, lambda: ScriptedVLM(vlm))
+    r = res["fig_p001_01"]
+    assert r.status == KEPT and r.kind != "photo" and len(asked) == 1  # chỉ hỏi checklist
+
+
+def test_not_a_figure_answer_fails_and_token_budget():
+    from pdf2md.figures.convert import convert_structured, token_budget
+    from pdf2md.figures.types import FAILED, Figure, FigureResult
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    assert token_budget("table", 0) == 384 and token_budget("table", 1000) == 4096
+    assert token_budget("table", None) == 4096
+    res = FigureResult(id="f", kind="diagram", status="kept")
+    convert_structured(ScriptedVLM(lambda i, p: "```html\n<div>Not a diagram</div>\n```"), "x.png",
+                       Figure("f", 0, "Picture", "x.png"), "diagram", 0, res, image_words=3)
+    assert res.status == FAILED and "không có nội dung" in res.errors[0]
+
+
+def test_busy_photo_with_straight_edges_counts_as_photo():
+    from pdf2md.figures.signals import ImageFeatures, features_look_like_photo
+
+    city = ImageFeatures(511, 217, 145, 0.22, 0.0129, False)  # ảnh bìa SBR: thành phố, nhiều cạnh thẳng
+    assert features_look_like_photo(city)
+    diagram = ImageFeatures(512, 232, 83, 0.79, 0.0, False)
+    assert not features_look_like_photo(diagram)

@@ -38,6 +38,21 @@ def _plain_context(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _fix_joined_words(pages: list[Page], pdf: str) -> None:
+    """Tách chữ bị engine nối liền, đối chiếu với lớp chữ của từng trang PDF (nếu có)."""
+    from .figures.convert import PageTexts
+    from .textfix import split_joined_words, vocabulary
+
+    try:
+        texts = PageTexts(pdf)
+    except Exception:  # noqa: BLE001  (không phải PDF / không đọc được: bỏ qua bước này)
+        return
+    for p in pages:
+        pt = texts.get(p.index) if p.index >= 0 else None
+        if pt and pt[2].strip():
+            p.text = split_joined_words(p.text, vocabulary(pt[2]))
+
+
 def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict) -> list[Figure]:
     output_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -62,6 +77,9 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
         "".join(f"{i + 1}\t{ln}\n" for i, ln in removed), encoding="utf-8")
     if removed:
         print(f"Đã xoá {len(removed)} dòng header/footer/số trang (xem _work/stripped_lines.tsv)", flush=True)
+
+    if pcfg.get("fix_joined_words", True) and cfg.get("input_pdf"):
+        _fix_joined_words(pages, cfg["input_pdf"])
 
     figures: list[Figure] = []
     for p, bdir in zip(pages, page_batch):

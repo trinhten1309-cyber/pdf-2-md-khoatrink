@@ -25,6 +25,7 @@ DEFAULTS: dict[str, Any] = {
         "context_chars": 500,
         "min_side_px": 160,             # hình có cạnh dài < ngưỡng này là biểu tượng/logo → bỏ
         "min_area_px": 20000,           # hoặc diện tích (px) nhỏ hơn ngưỡng này → bỏ
+        "min_short_side_px": 40,        # hoặc cạnh ngắn < ngưỡng này (đường kẻ, dải trang trí) → bỏ
         "full_page_ratio": 0.8,         # hình phủ >= 80% chiều rộng và cao của trang = cả trang
         "page_text_min_words": 25,      # ...và trang có >= 25 từ trong lớp chữ PDF → chép lại trang
         "engine_image_dpi": 192,        # DPI ảnh hình do engine cắt ra (Marker: 192)

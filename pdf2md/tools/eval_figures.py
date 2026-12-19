@@ -67,6 +67,7 @@ def tune(labels: dict[str, str], results: dict, missing: str = "disagree") -> li
         "min_colors": [100, 200, 400, 600, 900],
         "max_flat_ratio": [0.4, 0.55, 0.7, 0.85],
         "max_line_density": [0.005, 0.012, 0.02, 0.04],
+        "strong_flat_ratio": [-1.0, 0.35],  # -1: tắt nhánh "ảnh chụp rõ ràng"
     }
     rows = []
     for mw in (3, 5, 8):

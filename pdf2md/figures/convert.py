@@ -18,7 +18,7 @@ from typing import Callable
 
 from . import prompts
 from .classify import ask_checklist, classify
-from .signals import WordCounter, count_words, image_features
+from .signals import WordCounter, count_words, horizontal_ink_ratio, image_features
 from .types import (CONVERTED, DECOR, DESCRIBED, FAILED, FORMULA, KEEP, KEPT, PAGE, PHOTO,
                     Figure, FigureResult)
 from .validate import MERMAID_TYPES, validate
@@ -34,6 +34,31 @@ class VLMLoadError(RuntimeError):
 
 
 MAX_TOKENS = {"table": 4096, "chart": 3072, "diagram": 3072, "formula": 1024, "callout": 2048}
+# Câu trả lời không cần dài hơn nhiều so với số chữ trong hình: giới hạn để VLM không lặp vô tận
+# (lượt thử SBR: 2048+ token thẻ <div> lồng nhau cho một hình chỉ có dòng kẻ, ~5 phút/hình).
+TOKENS_BASE, TOKENS_PER_WORD = 384, 24
+_NOT_A_FIGURE_RE = re.compile(r"\b(not|no)\s+(a\s+)?(diagram|table|chart|formula|figure)\b", re.I)
+
+
+def token_budget(kind: str, words: int | None) -> int:
+    cap = MAX_TOKENS.get(kind, 2048)
+    if words is None:
+        return cap
+    return min(cap, TOKENS_BASE + TOKENS_PER_WORD * words)
+
+
+def is_blank_lines(image: str, feats, words: int | None) -> bool:
+    """Vùng để trống cho người học viết (dòng kẻ, dòng chấm, khung "Your Notes"): xám, rất ít màu,
+    nền phẳng, gần như không có chữ, và gần như toàn bộ nét là đường ngang (sơ đồ có nét dọc)."""
+    if feats is None or words is None or words > 2:
+        return False
+    if not (feats.is_grayscale and feats.n_colors <= 8 and feats.flat_ratio >= 0.6):
+        return False
+    return horizontal_ink_ratio(image) >= 0.93
+
+
+def _visible_text(code: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", code)).strip()
 
 
 def guess_format(lang: str, code: str, kind: str) -> str:
@@ -181,7 +206,8 @@ def classify_by_size(image: str, fig: Figure, fcfg: dict, page_texts: PageTexts 
     with Image.open(image) as im:
         w, h = im.size
     info = {"size": [w, h]}
-    if max(w, h) < int(fcfg.get("min_side_px", 160)) or w * h < int(fcfg.get("min_area_px", 20000)):
+    if max(w, h) < int(fcfg.get("min_side_px", 160)) or w * h < int(fcfg.get("min_area_px", 20000)) \
+            or min(w, h) < int(fcfg.get("min_short_side_px", 40)):
         return DECOR, info
     pt = page_texts.get(fig.page) if page_texts else None
     if pt:
@@ -205,11 +231,13 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
     prompt = original
     for attempt in range(max_retries + 1):
         res.attempts = attempt + 1
-        answer = vlm.ask(image, prompt, max_new_tokens=MAX_TOKENS.get(kind, 2048))
+        answer = vlm.ask(image, prompt, max_new_tokens=token_budget(kind, image_words))
         lang, code = extract_code(answer)
         fmt = guess_format(lang, code, kind)
         ok, err, method = validate(fmt, code, kind)
         res.signals.setdefault("validators", []).append(method)
+        if ok and fmt != "mermaid" and (_NOT_A_FIGURE_RE.search(code) or not _visible_text(code)):
+            ok, err = False, "câu trả lời không có nội dung của hình"
         if ok and image_words is not None and image_words < 5 and len(_tokens(code)) > 40:
             # Hình gần như không có chữ mà câu trả lời rất dài: VLM chép phần văn bản xung quanh.
             ok, err = False, "hình gần như không có chữ nhưng câu trả lời dài: không chép văn bản xung quanh"
@@ -243,6 +271,10 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
         words = fig.words if fig.words is not None else count_words(fig.text)
         if words is None and word_counter is not None:
             words = word_counter(image)
+        res.signals.update(size_info)
+        if is_blank_lines(image, feats, words):
+            res.kind, res.signals = DECOR, {**size_info, "words": words, "blank_lines": True}
+            return res
         checklist = None
         if fig.engine_type.lower() not in ("table", "equation", "formula", "form"):
             checklist, raw = ask_checklist(get_vlm(), image)
@@ -274,6 +306,10 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
             res.status, res.output, res.format = DESCRIBED, desc.strip(), "text"
         else:
             res.status = KEPT
+    elif words == 0 and res.kind != FORMULA:
+        # Không có chữ nào để chép: VLM chỉ có thể bịa (lượt thử SBR) → giữ ảnh, không gọi VLM.
+        res.status = KEPT
+        res.errors.append("hình không có chữ: giữ ảnh gốc")
     else:
         convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res,
                            image_words=words)
@@ -317,8 +353,10 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
             print(f"Hết thời gian cho phép: dừng ở {i - 1}/{len(todo)} hình. Chạy lại để làm tiếp.", flush=True)
             break
         try:
+            t_fig = time.time()
             res = process_figure(fig, output_dir, cfg, get_vlm, overrides.get(fig.id), word_counter,
                                  page_texts)
+            res.signals["seconds"] = round(time.time() - t_fig, 1)
         except VLMLoadError:
             raise
         except Exception as exc:  # noqa: BLE001 - lỗi một hình không dừng cả sách

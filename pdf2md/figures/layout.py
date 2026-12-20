@@ -318,6 +318,145 @@ def clone_page(pg, ppg, known_text: str = "") -> dict:
     return res
 
 
+# ---------------------------------------------------------------------------------------------------
+# Sơ đồ tự do (vòng tròn, kim tự tháp, mũi tên cong…): clone thành SVG đúng tỉ lệ. Hình vẽ giữ nguyên
+# đường nét nhưng đổi sang thang xám (nền trắng, đọc được ở giao diện tối), chữ là chữ thật của PDF
+# (<text>, giữ in đậm), xếp theo khối đọc từ trên xuống, trái sang phải.
+
+def _gray(c, light: bool = True) -> str:
+    lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    v = int(255 * (0.55 + 0.45 * lum)) if light else int(255 * lum * 0.7)
+    return f"#{v:02x}{v:02x}{v:02x}"
+
+
+def _path_d(items) -> str:
+    d, cur = [], None
+    for it in items:
+        k = it[0]
+        if k in ("l", "c"):
+            p, q = it[1], it[-1]
+            if cur is None or abs(cur.x - p.x) > .01 or abs(cur.y - p.y) > .01:
+                d.append(f"M{p.x:.1f} {p.y:.1f}")
+            if k == "l":
+                d.append(f"L{q.x:.1f} {q.y:.1f}")
+            else:
+                c1, c2 = it[2], it[3]
+                d.append(f"C{c1.x:.1f} {c1.y:.1f} {c2.x:.1f} {c2.y:.1f} {q.x:.1f} {q.y:.1f}")
+            cur = q
+        elif k == "re":
+            r = it[1]
+            d.append(f"M{r.x0:.1f} {r.y0:.1f}H{r.x1:.1f}V{r.y1:.1f}H{r.x0:.1f}Z")
+            cur = None
+        elif k == "qu":
+            q = it[1]
+            d.append(f"M{q.ul.x:.1f} {q.ul.y:.1f}L{q.ur.x:.1f} {q.ur.y:.1f}L{q.lr.x:.1f} {q.lr.y:.1f}"
+                     f"L{q.ll.x:.1f} {q.ll.y:.1f}Z")
+            cur = None
+    return "".join(d)
+
+
+def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
+    words = [w for w in ppg.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"])
+             if w["x0"] < x_max and w["top"] >= HEADER_Y]
+    lines: list[dict] = []
+    for w in sorted(words, key=lambda w: (round(w["top"]), w["x0"])):
+        for ln in lines:
+            if abs(ln["top"] - w["top"]) < 2 and 0 <= w["x0"] - ln["x1"] < 1.2 * w["size"]:
+                ln["words"].append(w)
+                ln["x1"] = w["x1"]
+                break
+        else:
+            lines.append({"top": w["top"], "x0": w["x0"], "x1": w["x1"], "bottom": w["bottom"], "words": [w],
+                          "size": w["size"]})
+    blocks: list[list[dict]] = []
+    for ln in sorted(lines, key=lambda l: (l["top"], l["x0"])):
+        for b in blocks:
+            last = b[-1]
+            if (0 <= ln["top"] - last["bottom"] < 0.8 * ln["size"] and ln["x0"] < last["x1"] + 5
+                    and ln["x1"] > last["x0"] - 5):
+                b.append(ln)
+                break
+        else:
+            blocks.append([ln])
+    blocks.sort(key=lambda b: (round(b[0]["top"] / 8), b[0]["x0"]))
+    return blocks
+
+
+def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
+    """SVG đúng tỉ lệ cho phần sơ đồ của trang. Vùng sơ đồ = các nét vẽ (trừ đầu trang, thanh tiêu đề mục,
+    cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang."""
+    import pymupdf as fitz
+    raw = ppg.extract_words()
+    has_notes = any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in raw)
+    x_max = NOTES_X if has_notes else pg.rect.width
+    res = {"accepted": False, "html": None, "info": "", "reasons": []}
+    drawings = []
+    bars = []
+    for dr in pg.get_drawings():
+        r = dr["rect"]
+        if r.width > 0.9 * pg.rect.width and r.height > 0.9 * pg.rect.height:
+            continue
+        if r.x0 >= x_max - 1 or r.y1 < HEADER_Y:
+            continue
+        if r.y0 < 90 and r.height < 20 and r.width > 150:
+            bars.append(fitz.Rect(r))
+            continue
+        drawings.append(dr)
+    drawings = [dr for dr in drawings if not any(b.y0 - 1 <= (dr["rect"].y0 + dr["rect"].y1) / 2 <= b.y1 + 1
+                                                 for b in bars)]
+    if len(drawings) < 3:
+        res["reasons"].append("ít nét vẽ")
+        return res
+    region = fitz.Rect(drawings[0]["rect"])
+    for dr in drawings[1:]:
+        region |= dr["rect"]
+    known = _known(known_text)
+    blocks = []
+    for b in _text_blocks(ppg, x_max):
+        br = fitz.Rect(min(l["x0"] for l in b), b[0]["top"], max(l["x1"] for l in b), b[-1]["bottom"])
+        if any(br.intersects(x) for x in bars):
+            continue
+        text = " ".join(w["text"] for l in b for w in l["words"])
+        if br.intersects(region + (-6, -6, 6, 6)) or _known(text) not in known:
+            blocks.append((br, b))
+    if sum(len(b[1]) for b in blocks) < 2:
+        res["reasons"].append("sơ đồ gần như không có chữ (chữ nằm trong ảnh)")
+        return res
+    for br, _ in blocks:
+        region |= br
+    shapes = []
+    for dr in drawings:
+        if not dr["rect"].intersects(region):
+            continue
+        d = _path_d(dr["items"])
+        if not d:
+            continue
+        fill = _gray(dr["fill"]) if dr.get("fill") else "none"
+        stroke = _gray(dr["color"], light=False) if dr.get("color") else "none"
+        dash = ' stroke-dasharray="3 2"' if dr.get("dashes") not in (None, "", "[] 0", "[] 0.0") else ""
+        shapes.append(f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{dr.get("width") or 0.8:.1f}"'
+                      f'{dash}/>')
+    texts = []
+    for _, b in blocks:
+        g = []
+        for ln in b:
+            parts = []
+            for w in ln["words"]:
+                t = html.escape(w["text"])
+                parts.append(f'<tspan font-weight="bold">{t}</tspan>' if "bold" in w["fontname"].lower() else t)
+            line = " ".join(parts).replace('</tspan> <tspan font-weight="bold">', " ")
+            g.append(f'<text x="{ln["x0"]:.1f}" y="{ln["bottom"] - 0.2 * ln["size"]:.1f}" '
+                     f'font-size="{ln["size"]:.1f}">{line}</text>')
+        texts.append("<g>" + "".join(g) + "</g>")
+    pad = 4
+    vb = f"{region.x0 - pad:.0f} {region.y0 - pad:.0f} {region.width + 2 * pad:.0f} {region.height + 2 * pad:.0f}"
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" width="100%" style="background:#fff;'
+           f'max-width:{(region.width + 2 * pad) * 2.6:.0f}px" font-family="Arial, Helvetica, sans-serif">'
+           + "".join(shapes) + '<g fill="#111">' + "".join(texts) + "</g></svg>")
+    res.update(accepted=True, html=svg, info=f"SVG {len(drawings)} nét, {len(blocks)} khối chữ, {len(svg)} ký tự")
+    return res
+
+
 def layout_dir(work_dir: Path) -> Path:
     return work_dir / "layout"
 
@@ -373,11 +512,17 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         known = re.sub(r"<!-- pdf2md:figure \S+ -->", " ", bodies.get(idx, ""))
         try:
             r = clone_page(doc[idx], pl.pages[idx], known)
+            r["kind"] = "table"
+            if not r["accepted"] and lcfg.get("svg", True):
+                why = r["reasons"]
+                r = svg_clone_page(doc[idx], pl.pages[idx], known)
+                r["kind"] = "svg"
+                r["reasons"] = why + r["reasons"]
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
-            r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"]}
+            r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"], "kind": None}
         pl.pages[idx].flush_cache()
         rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
-               "info": r["info"], "reasons": r["reasons"]}
+               "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"]}
         if r["accepted"]:
             rel = f"assets/slide_p{idx + 1:04d}.jpg"
             if not (output_dir / rel).exists():
@@ -386,6 +531,9 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
             ok += 1
         (ldir / f"{idx}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
         done[idx] = rec
-    print(f"Clone bố cục: {len(pages)} trang có sơ đồ/bảng, làm {len(todo)}, nhận thêm {ok}; "
+    kinds_n = {k: sum(1 for p in pages if done.get(p, {}).get("status") == "converted" and done[p].get("kind") == k)
+               for k in ("table", "svg")}
+    print(f"Clone bố cục: bảng {kinds_n['table']}, SVG {kinds_n['svg']}; "
+          f"{len(pages)} trang có sơ đồ/bảng, làm {len(todo)}, nhận thêm {ok}; "
           f"tổng nhận {sum(1 for p in pages if done.get(p, {}).get('status') == 'converted')}", flush=True)
     return done

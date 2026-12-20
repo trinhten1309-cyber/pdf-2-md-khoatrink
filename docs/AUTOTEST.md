@@ -65,9 +65,10 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
 
 - **Tách CPU/GPU (2026-12-20)**: phần chữ (MinerU, `figures.enabled: false`) chạy kernel batch **CPU**
   (`kaggle_ctl.py run --cpu`, không xếp hàng, không trừ quota GPU): 30 trang mẫu 326 s (10,9 s/trang),
-  độ phủ 97,3% / 2 số lạ (trang thấp là sơ đồ có chữ trong hình — chờ bước hình). Cả sách đang chạy:
-  kernel `khoatrink/pdf2md-sbr-cpu-full` đẩy 06:31 UTC (ước ~4,5 giờ). Sau đó: đưa output lên dataset
-  `khoatrink/pdf2md-out-sbr` (pdf2md-output.tar.gz) để phiên GPU (`RUN = "full"`) chạy tiếp bước hình.
+  độ phủ 97,3% / 2 số lạ (trang thấp là sơ đồ có chữ trong hình — chờ bước hình). **Cả sách phần chữ
+  XONG** (kernel `khoatrink/pdf2md-sbr-cpu-full`, 88fc251): 29/29 batch, 3,4 giờ, độ phủ 96,8% / 1404 trang,
+  830 hình chờ xử lý. Đã đưa lên dataset riêng tư `khoatrink/pdf2md-out-sbr` (10:15 UTC) → bước tiếp theo:
+  người dùng chạy phiên GPU `RUN = "full"` (resume bỏ qua OCR, chỉ làm hình + dựng lại sách).
 - **Chế độ chạy hiện tại: phiên tương tác** (từ 2026-12-20; hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
   Người dùng bấm chạy notebook theo `docs/KAGGLE_INTERACTIVE.md` (`RUN = "sample"` / `"full"`); kết quả tự lưu
   lên dataset riêng tư `khoatrink/pdf2md-out-sample` / `khoatrink/pdf2md-out-sbr`. Mỗi lần thức dậy: xem
@@ -98,3 +99,4 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
 | MinerU 2 | 2026-12-19 | ca0c2a0 | 46 phút (MinerU 109 s; 17 hình, ~350 s mỗi hình cần VLM). Độ phủ 98,5%, 3 số lạ. Hình: 10 logo bỏ đúng; 4 "hình" là dòng kẻ/dòng chấm để viết và cả khung "Your Notes" → VLM sinh hàng nghìn thẻ <div> rỗng (nguyên nhân chậm); ảnh bìa thành phố bị coi là sơ đồ → "Not a diagram"; sơ đồ không chữ p312 thử 2 lần rồi giữ ảnh. Chữ: ô bảng dính liền ("fullfair", "S'sshares"), "&#x27;" thành số "27"; tiêu đề chỉ có số ("5.3") tách khỏi phần chữ | Bỏ vùng dòng kẻ trống (xám, ≤8 màu, ≥93% nét là đường ngang, ≤2 chữ) và dải mỏng (< 40 px) không gọi VLM; ảnh chụp "rõ ràng" (ít vùng phẳng) được nới ngưỡng màu/đường thẳng; hình không có chữ nào → giữ ảnh, không gọi VLM; giới hạn token theo số chữ trong hình (384 + 24/chữ); câu trả lời "Not a diagram"/rỗng → lỗi; tách chữ dính liền bằng lớp chữ PDF; làm sạch HTML bảng MinerU; gộp tiêu đề chỉ có số với dòng sau; ghi thời gian từng hình |
 | MinerU 3 | 2026-12-19→20 | c15b135 | Kẹt `queued` > 9 giờ. Nguyên nhân: lượt gốc (19:21 UTC) và lượt đẩy lại (01:00 UTC) đều chờ GPU, đủ 2 phiên GPU tối đa; API không huỷ được. Người dùng đã huỷ Version 4 trên web (03:5x UTC); bản 5 vẫn chờ | Thêm mục "Xử lý khi kernel kẹt" (≥ 3 giờ → tìm nguyên nhân, báo người dùng nếu cần) |
 | CPU 1 | 2026-12-20 | 20b6c45 | Mẫu, chỉ phần chữ, máy CPU: 476 s (cài 135 s, MinerU 326 s). Độ phủ 97,3%, 2 số lạ (p748 "1.0", p311 "37" như trước); p5 46% vì chữ nằm trong sơ đồ (bước hình tắt) | Thêm `run --cpu`; chạy cả sách phần chữ trên CPU |
+| CPU cả sách | 2026-12-20 | 88fc251 | 1404 trang, 29/29 batch, 12 138 s (MinerU ~8,6 s/trang). Độ phủ 96,8%, 115 số lạ / 173 trang cần soát; trang thấp nhất (p380 0%, p1343 8%…) là sơ đồ/hình có chữ (bước hình tắt); p850 "số lạ" là số trong bảng mà lớp chữ PDF không có (OCR đọc đúng) | Đưa output lên `khoatrink/pdf2md-out-sbr`; chờ phiên GPU chạy bước hình |

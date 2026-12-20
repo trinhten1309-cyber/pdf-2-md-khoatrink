@@ -63,6 +63,13 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
 
 ## Trạng thái
 
+- **Chế độ chạy hiện tại: phiên tương tác** (từ 2026-12-20; hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
+  Người dùng bấm chạy notebook theo `docs/KAGGLE_INTERACTIVE.md` (`RUN = "sample"` / `"full"`); kết quả tự lưu
+  lên dataset riêng tư `khoatrink/pdf2md-out-sample` / `khoatrink/pdf2md-out-sbr`. Mỗi lần thức dậy: xem
+  dataset có phiên bản mới chưa chấm (`kaggle_ctl.py fetch ...`, so `run_info.json`/thời gian với lần chấm
+  trước ghi ở Nhật ký) → chấm, sửa, `push-code`; cần chạy lượt mới thì nhắn người dùng ngắn gọn: chạy
+  notebook với RUN = gì. Không đẩy kernel batch trừ khi người dùng bảo quay lại cách cũ.
+
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
 
 - Hướng hiện tại: dùng MinerU cho slide SBR (cấu trúc tốt hơn); Marker chỉ chạy lại nếu MinerU không đạt.

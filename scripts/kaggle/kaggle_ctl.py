@@ -181,6 +181,20 @@ def cmd_output(args) -> None:
     print(f"Đã tải kết quả về {out}")
 
 
+def cmd_fetch(args) -> None:
+    """Tải kết quả phiên tương tác (dataset publish_dataset chứa pdf2md-output.tar.gz) và giải nén."""
+    import tarfile
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    api().dataset_download_files(args.dataset, path=str(out), unzip=True, quiet=True, force=True)
+    for arc in out.rglob("pdf2md-output.tar.gz"):
+        with tarfile.open(arc) as t:
+            t.extractall(out)
+        arc.unlink()
+    print(f"Đã tải {args.dataset} về {out}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="kaggle_ctl")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -200,6 +214,10 @@ def main(argv=None) -> None:
     p.add_argument("--title")
     p.add_argument("--resume-from", help="kernel owner/slug có output/ của phiên trước (chạy tiếp sách dài)")
     p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("fetch", help="tải kết quả phiên tương tác từ dataset publish_dataset")
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_fetch)
     for name, fn in (("status", cmd_status), ("wait", cmd_wait), ("output", cmd_output)):
         p = sub.add_parser(name)
         p.add_argument("--kernel", required=True)

@@ -240,14 +240,17 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", _html.unescape(re.sub(r"<[^>]+>", " ", text)).lower())
 
 
-def strip_cloned_text(body: str, clone_html: str, mark: str | None = None) -> str:
+def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: bool = False) -> str:
     """Bỏ các dòng chữ của engine mà sơ đồ clone (SVG/bảng) đã chứa — tránh nội dung sơ đồ hiện hai lần
     (một lần trải phẳng, một lần trong hình). Giữ tiêu đề, dấu hình, dấu trang và chữ nằm ngoài sơ đồ.
 
     Một dòng coi là trùng khi ≥80% cặp từ liền nhau của nó (ghép không dấu cách, nên khớp cả chữ PDF
     thiếu dấu cách như "thefinancial") có trong chữ của bản clone; dòng 1–2 từ thì phải khớp nguyên dòng.
-    `mark`: chèn vào chỗ dòng đầu tiên bị bỏ (vị trí sơ đồ trong trang), hoặc cuối trang nếu không bỏ dòng nào."""
+    `mark`: chèn vào chỗ dòng đầu tiên bị bỏ (vị trí sơ đồ trong trang), hoặc cuối trang nếu không bỏ dòng nào.
+    `bag`: bảng dựng từ OCR — engine trải bảng theo thứ tự khác ("Intangible assets 23 388 Current assets…"), nên
+    dòng có mọi từ/số đều nằm trong bảng cũng bị bỏ."""
     target = _norm(clone_html)
+    table_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower())) if bag else set()
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
     out: list[str] = []
@@ -286,6 +289,11 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None) -> st
                 out.append(line)
             continue
         words = [w for w in (_norm(w) for w in badge.sub("", re.sub(r"<[^>]+>", " ", s)).split()) if w]
+        toks = re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", s).lower())
+        if table_words and toks and all(t in table_words for t in toks) and any(t[0].isdigit() for t in toks):
+            drop()
+            dropped_prev = True
+            continue
         if len(words) >= 3:
             pairs = [a + b for a, b in zip(words, words[1:])]
             dup = sum(p in target for p in pairs) >= 0.8 * len(pairs)
@@ -303,13 +311,15 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None) -> st
     return "\n".join(out)
 
 
-def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] | None = None) -> str:
+def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] | None = None,
+                        bags: set[int] | None = None) -> str:
     marks = marks or {}
+    bags = bags or set()
     parts = re.split(PAGE_MARK_RE, raw)  # [trước trang đầu, số, nội dung, số, nội dung, ...]
     for i in range(1, len(parts) - 1, 2):
         idx = int(parts[i])
         if idx in pages:
-            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx))
+            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx), idx in bags)
     out = [parts[0]]
     for i in range(1, len(parts) - 1, 2):
         out += [PAGE_MARK.format(parts[i]), parts[i + 1]]
@@ -339,7 +349,8 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
     vmark = "<!-- pdf2md:layout {} -->"
     if layout_fig or vector:
         raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in set(layout_fig) | vector},
-                                  {p: vmark.format(p) for p in vector})
+                                  {p: vmark.format(p) for p in vector},
+                                  {p for p in vector if layouts[p].get("source") == "scan" and layouts[p].get("kind") == "table"})
         for p in vector:
             raw = raw.replace(vmark.format(p), layouts[p]["html"] + "\n\n"
                               + original_block(layouts[p].get("image") or "", f"slide PDF p.{p + 1}"), 1)

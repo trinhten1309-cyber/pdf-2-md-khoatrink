@@ -114,6 +114,12 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
         coverage, missing = ocr_coverage(code, ocr_text)
         if coverage is not None and coverage < min_coverage:
             return f"thiếu {1 - coverage:.0%} chữ OCR của trang, vd: {', '.join(missing[:15])}"
+        def nums(text: str) -> set[str]:
+            return set(re.findall(r"\d+", re.sub(r"(?<=\d)[,.](?=\d)", "", re.sub(r"<[^>]+>", " ", text))))
+
+        lost = sorted(n for n in nums(ocr_text) - nums(code) if len(n) >= 2)
+        if lost:  # số liệu là phần không được mất (p594: bản chép bỏ "148")
+            return f"thiếu số có trong ảnh trang: {', '.join(lost[:15])}"
     reference = page_text + "\n" + (ocr_text or "")
     nums = invented_numbers(code, reference)
     if nums:
@@ -165,6 +171,8 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
           flush=True)
     sdir = slides_dir(work_dir)
     sdir.mkdir(parents=True, exist_ok=True)
+    cached = work_dir / "ocr_lines.json"  # dòng OCR trang ảnh (bước vá dòng), bỏ header/footer
+    scan_lines = json.loads(cached.read_text(encoding="utf-8")) if cached.exists() else {}
     t0 = time.time()
     for i, idx in enumerate(todo, 1):
         if deadline is not None and time.time() > deadline:
@@ -174,7 +182,10 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
         t_page = time.time()
         try:
             page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rel, float(scfg.get("scale", 2.0)))
-            ocr = word_counter.text(str(output_dir / rel)) if word_counter is not None else None
+            ocr = scan_lines.get(str(idx))
+            ocr = " ".join(ln["text"] for ln in ocr if not ln.get("edge")) if ocr else None
+            if ocr is None and word_counter is not None:
+                ocr = word_counter.text(str(output_dir / rel))
             res = convert_slide(get_vlm(), str(output_dir / rel), page_text, ocr, f"PDF {idx + 1}",
                                 int(scfg.get("max_retries", 1)), float(scfg.get("min_coverage", 0.8)))
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách; không lưu → lần sau thử lại

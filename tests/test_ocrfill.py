@@ -54,3 +54,33 @@ def test_snap_to_text_fixes_ocr_glue_but_keeps_correct_lines():
     assert [ln["text"] for ln in lines] == ["Operating", "the price of $50 per year",
                                            "(*) Less trade discount instead of cash", "IAS 12 Income Taxes.",
                                            "Initial cost of PPE"]
+
+
+def test_table_from_lines_rebuilds_a_flattened_balance_sheet():
+    from pdf2md.ocrfill import table_from_lines
+
+    def L(x0, y, x1, t):
+        return {"text": t, "bbox": (x0, y, x1, y + 24)}
+
+    lines = [L(30, 100, 600, "Group statement of financial position"),
+             L(30, 200, 100, "Assets"), L(400, 200, 580, "Equity and liabilities"),
+             L(30, 230, 230, "Property, plant"), L(330, 230, 370, "365"), L(400, 230, 560, "Retained earnings"),
+             L(710, 230, 740, "56"),
+             L(330, 260, 370, "388"), L(700, 260, 740, "148"),
+             L(30, 290, 160, "Current assets"), L(330, 290, 370, "133"), L(400, 290, 590, "Non-current liabilities"),
+             L(700, 290, 740, "101"),
+             L(30, 400, 700, "A closing paragraph of ordinary text that is not part of the table.")]
+    html = table_from_lines(lines, top=0)
+    assert html.count("<tr>") == 4
+    assert "<tr><td></td><td>388</td><td></td><td>148</td></tr>" in html
+    assert "closing paragraph" not in html and "Group statement" not in html
+
+
+def test_slide_problem_rejects_a_scanned_page_rewrite_that_drops_a_number():
+    from pdf2md.figures.slides import slide_problem
+
+    ocr = ("Intangible assets 23 Non-controlling interest 3 388 148 Current assets 133 Non-current liabilities 101 "
+           "Total assets 521 Trade payables 272 Total liabilities 373 Total equity and liabilities 521")
+    code = ocr.replace(" 148", "")
+    assert "148" in slide_problem(code, "", ocr)
+    assert slide_problem(ocr, "", ocr) is None

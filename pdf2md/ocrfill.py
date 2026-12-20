@@ -8,6 +8,7 @@ thấp được tô ==…== như các dòng OCR kém tin cậy khác.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _BADGE_GLUE = re.compile(r"^(#{1,6} )?(\d{1,2})(?=[A-Z][a-z]{2,})", re.M)
 
@@ -206,8 +207,8 @@ class PageOCR:
         rec = self.ocr.text_recognizer(crops)[0]
         out = []
         for b, (text, score) in zip(boxes, rec):
-            text = text.strip()
-            if re.fullmatch(r"\d{1,2}", text) and float(score) >= 0.2:
+            text = unicodedata.normalize("NFKC", text).strip()
+            if re.fullmatch(r"[0-9]{1,2}", text) and float(score) >= 0.2:
                 out.append({"text": text, "score": float(score), "edge": False, "badge": True,
                             "y": b[1], "x": b[0], "h": b[3] - b[1], "bbox": b})
         return out
@@ -253,3 +254,119 @@ def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
                     best = (r, tie, raw)
         if best[2]:
             ln["text"] = best[2]
+
+
+_NUM = re.compile(r"\d[\d,.]*")
+
+
+def _cells(table_html: str) -> list[str]:
+    return [re.sub(r"<[^>]+>", " ", c).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", table_html, re.S)]
+
+
+def grid_from_lines(lines: list[dict]) -> list[list[str]]:
+    """Dựng lưới bảng từ vị trí các dòng OCR: cột = các dải x không chồng nhau, hàng = các dòng cùng độ cao."""
+    if not lines:
+        return []
+    spans = sorted((ln["bbox"][0], ln["bbox"][2]) for ln in lines)
+    cols: list[list[float]] = []
+    for a, b in spans:
+        if cols and a <= cols[-1][1] + 4:
+            cols[-1][1] = max(cols[-1][1], b)
+        else:
+            cols.append([a, b])
+    rows: list[list[dict]] = []
+    for ln in sorted(lines, key=lambda r: (r["bbox"][1] + r["bbox"][3]) / 2):
+        cy = (ln["bbox"][1] + ln["bbox"][3]) / 2
+        hh = ln["bbox"][3] - ln["bbox"][1]
+        if rows:
+            last = rows[-1]
+            ly = sum((r["bbox"][1] + r["bbox"][3]) / 2 for r in last) / len(last)
+            if abs(cy - ly) < 0.5 * hh:
+                last.append(ln)
+                continue
+        rows.append([ln])
+    grid = []
+    for row in rows:
+        cells = [""] * len(cols)
+        for ln in sorted(row, key=lambda r: r["bbox"][0]):
+            cx = (ln["bbox"][0] + ln["bbox"][2]) / 2
+            k = next(i for i, c in enumerate(cols) if c[0] - 5 <= cx <= c[1] + 5) if any(
+                c[0] - 5 <= cx <= c[1] + 5 for c in cols) else 0
+            cells[k] = (cells[k] + " " + ln["text"]).strip()
+        grid.append(cells)
+    return grid
+
+
+def _rows(lines: list[dict]) -> list[list[dict]]:
+    rows: list[list[dict]] = []
+    for ln in sorted(lines, key=lambda r: (r["bbox"][1] + r["bbox"][3]) / 2):
+        cy = (ln["bbox"][1] + ln["bbox"][3]) / 2
+        hh = ln["bbox"][3] - ln["bbox"][1]
+        if rows:
+            last = rows[-1]
+            ly = sum((r["bbox"][1] + r["bbox"][3]) / 2 for r in last) / len(last)
+            if abs(cy - ly) < 0.5 * hh:
+                last.append(ln)
+                continue
+        rows.append([ln])
+    return [sorted(r, key=lambda x: x["bbox"][0]) for r in rows]
+
+
+def _is_num(text: str) -> bool:
+    return bool(re.fullmatch(r"[($]?-?\d[\d,.]*%?\)?|[-–—]", text.strip()))
+
+
+def table_from_lines(lines: list[dict], top: float = 0.12, min_numeric_rows: int = 3) -> str | None:
+    """Bảng số liệu trên trang ảnh mà engine trải thành dòng chữ: tìm dãy hàng liền nhau, mỗi hàng có >= 2 ô cách xa
+    nhau và nhiều hàng có ô số; dựng bảng HTML theo cột (dải x) và hàng (độ cao) của dòng OCR."""
+    body = [ln for ln in lines if not ln.get("edge")]
+    if not body:
+        return None
+    page_h = max(ln["bbox"][3] for ln in body)
+    rows = [r for r in _rows(body) if r[0]["bbox"][1] >= top * page_h]
+
+    def split(row: list[dict]) -> bool:
+        hh = max(x["bbox"][3] - x["bbox"][1] for x in row)
+        return len(row) >= 2 and any(b["bbox"][0] - a["bbox"][2] > 1.5 * hh for a, b in zip(row, row[1:]))
+
+    best: list[list[dict]] = []
+    run: list[list[dict]] = []
+    for i, row in enumerate(rows):
+        lone_label = len(row) == 1 and run and not _is_num(row[0]["text"]) and \
+            abs(row[0]["bbox"][0] - run[0][0]["bbox"][0]) < 20 and i + 1 < len(rows) and split(rows[i + 1])
+        if split(row) or lone_label:
+            run.append(row)
+        else:
+            if sum(any(_is_num(x["text"]) for x in r) for r in run) > sum(any(_is_num(x["text"]) for x in r) for r in best):
+                best = run
+            run = []
+    if sum(any(_is_num(x["text"]) for x in r) for r in run) > sum(any(_is_num(x["text"]) for x in r) for r in best):
+        best = run
+    if sum(any(_is_num(x["text"]) for x in r) for r in best) < min_numeric_rows:
+        return None
+    flat = [x for r in best for x in r]
+    spans = sorted((x["bbox"][0], x["bbox"][2]) for x in flat)
+    cols: list[list[float]] = []
+    for a, b in spans:
+        if cols and a <= cols[-1][1] + 6:
+            cols[-1][1] = max(cols[-1][1], b)
+        else:
+            cols.append([a, b])
+    if len(cols) < 2:
+        return None
+    k = rows.index(best[0])
+    if k and all(len(x["text"]) <= 6 and any(c[0] - 6 <= x["bbox"][0] and x["bbox"][2] <= c[1] + 6 for c in cols)
+                 for x in rows[k - 1]):
+        best = [rows[k - 1]] + best  # hàng đơn vị ("$m") ngay trên bảng
+    import html as _html
+
+    out = []
+    for row in best:
+        cells = [""] * len(cols)
+        for x in row:
+            cx = (x["bbox"][0] + x["bbox"][2]) / 2
+            k = min(range(len(cols)), key=lambda i: 0 if cols[i][0] <= cx <= cols[i][1] else
+                    min(abs(cx - cols[i][0]), abs(cx - cols[i][1])))
+            cells[k] = (cells[k] + " " + x["text"]).strip()
+        out.append("<tr>" + "".join(f"<td>{_html.escape(c)}</td>" for c in cells) + "</tr>")
+    return "<table>" + "".join(out) + "</table>"

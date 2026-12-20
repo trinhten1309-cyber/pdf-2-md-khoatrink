@@ -668,7 +668,7 @@ def scan_layouts(cfg: dict, output_dir: Path, work_dir: Path, done: dict[int, di
     """Trang ảnh (scan): dò sơ đồ trên ảnh và clone thành SVG (OpenCV + chữ OCR, xem cvclone.py).
     Dùng lại dòng OCR của bước vá dòng (`_work/ocr_lines.json`); chữ được thay bằng chữ MinerU cùng vị trí.
     Trả tập trang ảnh (các trang này không qua clone vector)."""
-    from ..ocrfill import PageOCR, bigrams, snap_to_text, unglue_words
+    from ..ocrfill import PageOCR, bigrams, snap_to_text, table_from_lines, unglue_words
     from .cvclone import clone_scan_page
     from .slides import render_page_image
 
@@ -706,6 +706,9 @@ def scan_layouts(cfg: dict, output_dir: Path, work_dir: Path, done: dict[int, di
             lines = lines + ocr.badge_digits(img, lines)
             heads = {re.sub(r"[^a-z0-9]", "", h.lower()) for h in re.findall(r"(?m)^#+\s*(.+)$", bodies.get(idx, ""))}
             r = clone_scan_page(img, lines, int(lcfg.get("scan_min_boxes", 3)), heads)
+            kind = "svg"
+            if r is None and (table := table_from_lines(lines)):
+                r, kind = {"html": table, "region": "bảng"}, "table"
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
             r, err = None, repr(exc)
         else:
@@ -714,7 +717,7 @@ def scan_layouts(cfg: dict, output_dir: Path, work_dir: Path, done: dict[int, di
             if err:
                 print(f"Trang {idx + 1}: lỗi clone sơ đồ ảnh {err}", flush=True)
             continue
-        rec = {"status": "converted", "html": r["html"], "kind": "svg", "info": f"vùng {r['region']}",
+        rec = {"status": "converted", "html": r["html"], "kind": kind, "info": f"vùng {r['region']}",
                "reasons": [], "source": "scan"}
         rel = f"assets/slide_p{idx + 1:04d}.jpg"
         if not (output_dir / rel).exists():

@@ -69,7 +69,11 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
   XONG** (kernel `khoatrink/pdf2md-sbr-cpu-full`, 88fc251): 29/29 batch, 3,4 giờ, độ phủ 96,8% / 1404 trang,
   830 hình chờ xử lý. Đã đưa lên dataset riêng tư `khoatrink/pdf2md-out-sbr` (10:15 UTC) → bước tiếp theo:
   người dùng chạy phiên GPU `RUN = "full"` (resume bỏ qua OCR, chỉ làm hình + dựng lại sách).
-- **Chế độ chạy hiện tại: phiên tương tác** (từ 2026-12-20; hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
+- **Chế độ chạy hiện tại: kernel batch qua API** (người dùng yêu cầu quay lại 2026-12-20 vì phiên tương tác
+  cũng phải xếp hàng). Bước hình cả sách: kernel GPU `khoatrink/pdf2md-sbr-gpu-figures` (88fc251,
+  `--resume-from khoatrink/pdf2md-sbr-cpu-full`), đẩy **11:29 UTC 2026-12-20**, chờ lâu thì cứ chờ (người dùng
+  chấp nhận); vẫn áp dụng "Xử lý khi kernel kẹt" để kiểm tra lỗi 2 phiên GPU. Xong → `output` kernel, chấm.
+- (Cách cũ, tạm không dùng) **Phiên tương tác** (hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
   Người dùng bấm chạy notebook theo `docs/KAGGLE_INTERACTIVE.md` (`RUN = "sample"` / `"full"`); kết quả tự lưu
   lên dataset riêng tư `khoatrink/pdf2md-out-sample` / `khoatrink/pdf2md-out-sbr`. Mỗi lần thức dậy: xem
   dataset có phiên bản mới chưa chấm (`kaggle_ctl.py fetch ...`, so `run_info.json`/thời gian với lần chấm

@@ -64,9 +64,9 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     todo = [p for p in pages if p.index in ocr_pages]
     if not todo:
         return
-    from .ocrfill import (PageOCR, bigrams, drop_running_heads, drop_unconfirmed_low, fill_page, heading_levels,
-                          repair_words, restore_heading_numbers, settle_edges, split_bullets, unglue_badges,
-                          unglue_words, word_counts)
+    from .ocrfill import (PageOCR, bigrams, drop_running_heads, drop_unconfirmed_low, fill_blank_cells, fill_page,
+                          heading_levels, repair_words, restore_heading_numbers, settle_edges, split_bullets,
+                          stacked_pairs, unglue_badges, unglue_words, word_counts)
 
     src = work_dir / "scan_clean.pdf"
     src = src if src.exists() else Path(cfg.get("input_pdf") or "")
@@ -79,8 +79,10 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         print(f"Bỏ qua vá dòng OCR thiếu: {e}", flush=True)
     # cặp từ có dấu cách ở chỗ khác (chữ engine + chữ OCR phụ) là bằng chứng để tách chữ dính
     pairs = bigrams("\n".join([p.text for p in pages] + [ln["text"] for v in cache.values() for ln in v]))
+    for v in cache.values():
+        pairs |= stacked_pairs(v)
     for p in todo:
-        p.text = unglue_words(unglue_badges(p.text), pairs)
+        p.text = fill_blank_cells(unglue_words(unglue_badges(p.text), pairs))
     if not cache:
         return
     rows = []

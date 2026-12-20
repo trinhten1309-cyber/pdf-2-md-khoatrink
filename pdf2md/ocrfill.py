@@ -201,6 +201,48 @@ def drop_running_heads(md: str, running: set[str], first: int = 3, max_words: in
     return "\n".join(lines), dropped
 
 
+def stacked_pairs(lines: list[dict]) -> set[tuple[str, str]]:
+    """Cặp (từ cuối dòng trên, từ đầu dòng dưới) của hai dòng OCR xếp chồng sát nhau cùng cột (một ô bảng/khung
+    viết hai dòng: "Stand-alone selling" / "price") — bằng chứng để tách "sellingprice"."""
+    out = set()
+    for a in lines:
+        for b in lines:
+            ta, tb = a["bbox"], b["bbox"]
+            h = ta[3] - ta[1]
+            ov = min(ta[2], tb[2]) - max(ta[0], tb[0])
+            if b is a or not (-0.3 * h <= tb[1] - ta[3] <= 0.6 * h) or ov < 0.3 * min(ta[2] - ta[0], tb[2] - tb[0]):
+                continue
+            wa, wb = re.findall(r"[a-z]+", a["text"].lower()), re.findall(r"[a-z]+", b["text"].lower())
+            if wa and wb:
+                out.add((wa[-1], wb[0]))
+    return out
+
+
+_BLANK_CELL = re.compile(r"(<td[^>]*>)\s*([.*·…]{1,4})\s*(</td>)")
+
+
+def fill_blank_cells(md: str) -> str:
+    """Bảng "điền chỗ trống": OCR đọc dấu "…" thành ".", "..", "**". Trong bảng đã có ít nhất 2 ô "…"/"...",
+    các ô chỉ gồm dấu chấm/sao được đưa về "…"."""
+    def fix(m: re.Match) -> str:
+        table = m.group(0)
+        cells = _BLANK_CELL.findall(table)
+        if sum(c[1] in ("…", "...") for c in cells) < 2:
+            return table
+        table = _BLANK_CELL.sub(lambda c: c.group(1) + "…" + c.group(3), table)
+        rows = re.findall(r"<tr>.*?</tr>", table, re.S)
+        data = [c for r in rows[1:] for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)[1:]]
+        if data and all(c.strip() in ("", "…") for c in data):  # cả bảng là ô để điền: ô rỗng cũng là "…"
+            for r in rows[1:]:
+                first = re.match(r"<tr>\s*<td[^>]*>.*?</td>", r, re.S)
+                if first:
+                    rest = re.sub(r"(<td[^>]*>)\s*(</td>)", r"\1…\2", r[first.end():])
+                    table = table.replace(r, r[:first.end()] + rest, 1)
+        return table
+
+    return re.sub(r"<table.*?</table>", fix, md, flags=re.S)
+
+
 def drop_unconfirmed_low(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[str, list[str]]:
     """Xoá đoạn engine đánh dấu kém tin cậy (`==…==`) khi không từ nào của nó có trong OCR phụ của trang lẫn chỗ
     khác trong sách — chữ rác đọc từ vệt mờ/dòng in đậm (p160 "==l alzabil==", dòng thật đã được chèn lại)."""

@@ -220,3 +220,20 @@ def test_repair_words_splits_glued_word_the_ocr_spells_apart():
     out, fixes = repair_words(md, lines, {"or": 5, "a": 9, "ora": 1, "liability": 3})
     assert "an asset or a== liability," in out and out.startswith("==Market")
     assert fixes == [("ora==", "or a==")]
+
+
+def test_stacked_pairs_and_blank_cells():
+    from pdf2md.ocrfill import fill_blank_cells, stacked_pairs, unglue_words
+
+    lines = [{"text": "Stand-alone selling", "bbox": (283, 370, 455, 396)},
+             {"text": "price", "bbox": (342, 395, 395, 422)},
+             {"text": "Servicing", "bbox": (44, 479, 132, 510)}]
+    pairs = stacked_pairs(lines)
+    assert ("selling", "price") in pairs and ("price", "servicing") not in pairs
+    assert unglue_words("<td>Stand-alone sellingprice</td>", pairs) == "<td>Stand-alone selling price</td>"
+    t = ("<table><tr><td>PO</td><td></td></tr><tr><td>Car</td><td>.</td><td>...</td></tr>"
+         "<tr><td>Servicing</td><td></td><td>…</td></tr><tr><td>Total</td><td>…</td><td>**</td></tr></table>")
+    out = fill_blank_cells(t)
+    assert out.count("<td>…</td>") == 6 and out.startswith("<table><tr><td>PO</td><td></td>")
+    lone = "<table><tr><td>Note</td><td>*</td></tr></table>"
+    assert fill_blank_cells(lone) == lone

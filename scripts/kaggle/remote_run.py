@@ -71,6 +71,31 @@ ARCHIVE = "pdf2md-output.tar.gz"
 _PUB_LOCK = threading.Lock()
 
 
+def _secret(name: str) -> str | None:
+    if os.environ.get(name):
+        return os.environ[name]
+    try:  # phiên tương tác: secret gắn vào notebook (Add-ons > Secrets)
+        from kaggle_secrets import UserSecretsClient
+        return UserSecretsClient().get_secret(name)
+    except Exception:
+        return None
+
+
+def telegram(msg: str) -> None:
+    """Báo về Telegram nếu có secret TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID; lỗi gì cũng bỏ qua."""
+    token, chat = _secret("TELEGRAM_BOT_TOKEN"), _secret("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return
+    import urllib.parse
+    import urllib.request
+
+    try:
+        data = urllib.parse.urlencode({"chat_id": chat, "text": msg[:4000]}).encode()
+        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=15)
+    except Exception as e:
+        log(f"telegram: không gửi được ({type(e).__name__})")
+
+
 def kaggle_cli(*args: str) -> int:
     """Gọi Kaggle CLI (token lấy từ KAGGLE_API_TOKEN), chép đầu ra vào run.log."""
     log("$ kaggle " + " ".join(args))
@@ -124,6 +149,8 @@ def publish(note: str) -> None:
             else:  # tạo mới: mặc định RIÊNG TƯ (không truyền --public)
                 code = kaggle_cli("datasets", "create", "-p", PUB, "-q")
             log(f"publish ({note}): {'xong' if code == 0 else f'lỗi {code}'}")
+            if code != 0 and note != "checkpoint":
+                telegram(f"⚠️ pdf2md: lưu kết quả lên {ref} lỗi {code} — ĐỪNG tắt phiên, xem run.log")
         except Exception as e:  # lưu thất bại không được làm hỏng lượt chạy
             log(f"publish ({note}) lỗi: {e!r}")
 
@@ -262,7 +289,24 @@ def main() -> None:
     json.dump(info, open(os.path.join(WORK, "run_info.json"), "w"), indent=1, ensure_ascii=False)
     log(f"XONG sau {info['total_s']}s, exit {info['exit_code']}")
     publish(f"xong, exit {info['exit_code']}")
+    label = os.environ.get("PDF2MD_PRESET") or PARAMS.get("input_name", "")
+    icon = "✅" if info["exit_code"] == 0 else "❌"
+    telegram(f"{icon} pdf2md {label} xong sau {info['total_s'] // 60} phút, exit {info['exit_code']}. "
+             "Kết quả đã lưu (nếu không có cảnh báo lưu lỗi) → có thể Stop session.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        if e.code not in (0, None):
+            telegram(f"❌ pdf2md dừng: {e.code}")
+        raise
+    except BaseException as e:
+        import traceback
+
+        tb = traceback.format_exc()
+        log(tb)
+        telegram(f"❌ pdf2md lỗi sau {round(time.time() - T0) // 60} phút: {type(e).__name__}: {e}\n…{tb[-1200:]}")
+        publish("lỗi")
+        raise

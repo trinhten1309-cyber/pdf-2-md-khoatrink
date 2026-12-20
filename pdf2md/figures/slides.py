@@ -84,6 +84,18 @@ def render_page_image(pdf: str | Path, index: int, out: Path, scale: float = 2.0
     return text
 
 
+def ocr_coverage(code: str, ocr_text: str) -> tuple[float | None, list[str]]:
+    """Tỉ lệ chữ OCR (từ ≥3 chữ cái, số ≥2 chữ số) có trong bản chép. OCR hay dính chữ ("themeasurementdate")
+    nên so chuỗi con trên bản chép đã bỏ dấu cách/ký hiệu. None nếu OCR gần như không có chữ."""
+    flat = re.sub(r"[^a-z0-9]", "", re.sub(r"<[^>]+>", " ", code).lower())
+    toks = {re.sub(r"[^a-z0-9]", "", t.lower()) for t in re.findall(r"[A-Za-z]{3,}[A-Za-z0-9]*|\d[\d.,]*\d", ocr_text)}
+    toks = {t for t in toks if len(t) >= 2}
+    if len(toks) < 10:
+        return None, []
+    missing = sorted(t for t in toks if t not in flat)
+    return 1 - len(missing) / len(toks), missing
+
+
 def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage: float = 0.8) -> str | None:
     """Lý do không dùng được bản chép lại; None nếu đạt."""
     if not code.strip():
@@ -93,11 +105,15 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
     if _PLACEHOLDER_RE.search(code):
         return "câu trả lời chép nguyên mẫu trong prompt"
     ref = _tokens(page_text)
-    if ref:
+    if len(ref) >= 10:
         coverage = len(ref & _tokens(code)) / len(ref)
         if coverage < min_coverage:
             missing = sorted(ref - _tokens(code))[:15]
             return f"thiếu {1 - coverage:.0%} chữ của trang, vd: {', '.join(missing)}"
+    elif ocr_text:  # trang scan/ảnh: không có lớp chữ → so với chữ OCR của ảnh trang
+        coverage, missing = ocr_coverage(code, ocr_text)
+        if coverage is not None and coverage < min_coverage:
+            return f"thiếu {1 - coverage:.0%} chữ OCR của trang, vd: {', '.join(missing[:15])}"
     reference = page_text + "\n" + (ocr_text or "")
     nums = invented_numbers(code, reference)
     if nums:

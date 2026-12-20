@@ -413,3 +413,16 @@ def test_summary_that_drops_most_image_words_is_rejected():
     assert err and "thiếu" in err
     full = ocr.replace("Because", "— Because")
     assert output_problem(full, None, ocr) is None
+
+
+def test_slide_problem_checks_scanned_pages_against_ocr_text():
+    from pdf2md.figures.slides import slide_problem
+
+    ocr = ("Fairvalue is the price that would be received tosell an asset in an orderly transaction "
+           "between market participants at themeasurementdate 1,200")
+    good = ("Fair value is the price that would be received to sell an asset in an orderly transaction "
+            "between market participants at the measurement date. Amount 1,200.")
+    assert slide_problem(good, "", ocr) is None
+    short = "Fair value is the price."
+    err = slide_problem(short, "", ocr)
+    assert err and "OCR" in err

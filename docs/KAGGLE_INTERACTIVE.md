@@ -23,15 +23,13 @@ os.environ["KAGGLE_API_TOKEN"] = UserSecretsClient().get_secret("KAGGLE_API_TOKE
 os.environ["KAGGLE_USERNAME"] = "khoatrink"
 os.environ["PDF2MD_PRESET"] = RUN
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle==2.2.5"], check=True)
-code, boot = "/tmp/pdf2md-code", "/tmp/pdf2md-boot"
-subprocess.run(["rm", "-rf", code, boot])
+code = "/tmp/pdf2md-code"
+subprocess.run(["rm", "-rf", code])
 subprocess.run(["kaggle", "datasets", "download", "khoatrink/pdf2md-code", "-p", code, "--unzip", "-q"], check=True)
-arcs = glob.glob(f"{code}/**/pdf2md-src.tar.gz", recursive=True)
-if arcs:
-    tarfile.open(arcs[0]).extractall(boot)
-else:
-    boot = os.path.dirname(glob.glob(f"{code}/**/pyproject.toml", recursive=True)[0])
-!{sys.executable} {boot}/scripts/kaggle/remote_run.py
+for arc in glob.glob(f"{code}/**/pdf2md-src.tar.gz", recursive=True):
+    tarfile.open(arc).extractall(code)
+script = glob.glob(f"{code}/**/scripts/kaggle/remote_run.py", recursive=True)[0]
+!{sys.executable} {script}
 ```
 
 ## Mỗi lần chạy

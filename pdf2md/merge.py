@@ -56,6 +56,35 @@ def _fix_joined_words(pages: list[Page], pdf: str) -> None:
             p.text = split_joined_words(p.text, vocabulary(pt[2]))
 
 
+def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
+    """Trang ảnh: OCR lại cả trang (CPU) để chèn dòng MinerU bỏ sót; tách số huy hiệu dính chữ ("1Operating").
+    Ghi các dòng đã chèn vào `_work/ocr_filled.tsv` để soát."""
+    listed = work_dir / "ocr_pages.json"
+    ocr_pages = set(json.loads(listed.read_text(encoding="utf-8"))) if listed.exists() else set()
+    todo = [p for p in pages if p.index in ocr_pages]
+    if not todo:
+        return
+    from .ocrfill import PageOCR, bigrams, fill_page, unglue_badges, unglue_words
+
+    pairs = bigrams("\n".join(p.text for p in pages))
+    for p in todo:
+        p.text = unglue_words(unglue_badges(p.text), pairs)
+    src = work_dir / "scan_clean.pdf"
+    src = src if src.exists() else Path(cfg.get("input_pdf") or "")
+    try:
+        ocr = PageOCR(src, int(cfg.get("ocr_fill", {}).get("dpi", 200)))
+    except Exception as e:  # noqa: BLE001 — thiếu rapidocr/pypdfium2 hoặc không mở được PDF
+        print(f"Bỏ qua vá dòng OCR thiếu: {e}", flush=True)
+        return
+    rows = []
+    for p in todo:
+        p.text, added = fill_page(p.text, ocr.lines(p.index))
+        rows += [f"{p.index + 1}\t{a}\n" for a in added]
+    (work_dir / "ocr_filled.tsv").write_text("".join(rows), encoding="utf-8")
+    if rows:
+        print(f"Vá {len(rows)} dòng OCR bị sót trên {len(todo)} trang ảnh (xem _work/ocr_filled.tsv)", flush=True)
+
+
 def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict) -> list[Figure]:
     output_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -83,6 +112,9 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
 
     if pcfg.get("fix_joined_words", True) and cfg.get("input_pdf"):
         _fix_joined_words(pages, cfg["input_pdf"])
+
+    if cfg.get("ocr_fill", {}).get("enabled", True):
+        _fill_ocr_gaps(pages, cfg, work_dir)
 
     figures: list[Figure] = []
     for p, bdir in zip(pages, page_batch):

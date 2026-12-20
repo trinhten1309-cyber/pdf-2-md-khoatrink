@@ -21,6 +21,10 @@ DEFAULTS: dict[str, Any] = {
         "denoise": True,
         "contrast": True,
     },
+    "ocr_fill": {                       # trang ảnh: OCR lại cả trang (RapidOCR, CPU) để chèn dòng MinerU bỏ sót
+        "enabled": True,
+        "dpi": 200,
+    },
     "figures": {
         "enabled": True,
         "vlm": "Qwen/Qwen3-VL-8B-Instruct",

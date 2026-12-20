@@ -162,7 +162,10 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
         page_kind = {f.page for f in figures if (r := results.get(f.id)) is not None and r.kind == PAGE}
         pages |= messy_pages(raw_path.read_text(encoding="utf-8"), int(scfg["messy_min_breaks"])) - page_kind
     from .layout import good_layouts
-    pages = sorted(pages - set(good_layouts(work_dir)))  # trang đã clone bố cục (CPU) không cần VLM
+    layouts = good_layouts(work_dir)
+    pages = sorted(pages - set(layouts))  # trang đã clone bố cục (CPU) không cần VLM
+    if scfg.get("compare_scan"):  # chạy thử: chép lại cả trang sơ đồ ảnh đã clone bằng OpenCV để so hai cách
+        pages = sorted(set(pages) | {p for p, r in layouts.items() if r.get("source") == "scan"})
     only = scfg.get("only_pages")
     if only:
         pages = [p for p in pages if p + 1 in set(only)]

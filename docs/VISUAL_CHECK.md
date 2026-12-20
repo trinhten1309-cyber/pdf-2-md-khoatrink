@@ -60,3 +60,7 @@ Các đợt sau soát trên bản mới (sau figures5).
 | 96 | Mermaid quá nhỏ | Danh sách chữ thường |
 | 102 | Ảnh cắt lẹm, giải thích tách khỏi ô của nó | Giải thích nằm dưới tiêu đề của nó |
 | 129 | Mất 2 tiêu đề in đậm "Costs to obtain/fulfill a contract" | Tiêu đề trên băng/mũi tên → heading |
+| 160 | Bảng ô gộp bị lệch, ô trống thừa | Bảng ô gộp → HTML trơn có rowspan/colspan |
+| 161 | Ảnh cắt thiếu, bịa "Components"/"Includes" | Chép cả trang, không thêm nhãn |
+| 162 | Công thức thành "= = =" | 1 thanh xám = "−", 2 thanh = "=" |
+| 163 | "Requirement of revaluation" chỉ còn số 1, 2, 3 | Số đi kèm chữ của nó |

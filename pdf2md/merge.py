@@ -98,6 +98,7 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         p.text, junk = drop_unconfirmed_low(p.text, body, counts)
         rows += [f"{p.index + 1}\txoá\t{a}\n" for a in junk]
         p.text = unglue_words(split_bullets(p.text, body), pairs)
+        p.text = re.sub(r"(?m)^(#+ .*)$", lambda m: re.sub(r"(?<=\S) {2,}(?=\S)", " ", m.group(1)), p.text)
         rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]
         rows += [f"{p.index + 1}\tthêm\t{a}\n" for a in added]
     (work_dir / "ocr_lines.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")

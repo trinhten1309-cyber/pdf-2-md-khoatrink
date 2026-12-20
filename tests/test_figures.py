@@ -391,3 +391,12 @@ def test_messy_pages_detects_hard_line_breaks():
     raw = ("<!-- pdf2md:page 0 -->\n\nNormal paragraph text.\n\n<!-- pdf2md:page 1 -->\n\n"
            + "".join(f"word{i}   \n" for i in range(8)))
     assert messy_pages(raw) == {1}
+
+
+def test_clean_html_drops_styling_keeps_spans():
+    from pdf2md.figures.convert import clean_html
+    html = ('<table style="background:#f5d76e" class="x"><tr><td rowspan=\'4\' bgcolor="#fff" width="30%">'
+            '<b style="color:#333">Initial cost of PPE</b></td><td colspan="2" align="center">Purchase price<br/>'
+            '</td><td colspan="1">x</td></tr></table>')
+    assert clean_html(html) == ('<table><tr><td rowspan="4"><b>Initial cost of PPE</b></td>'
+                                '<td colspan="2">Purchase price<br/></td><td>x</td></tr></table>')

@@ -196,6 +196,24 @@ def fix_mermaid(code: str) -> str:
     return _MERMAID_LABEL_RE.sub(fix, code)
 
 
+_TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>")
+_KEEP_ATTR_RE = re.compile(r"\b(rowspan|colspan)\s*=\s*[\"']?(\d+)[\"']?", re.I)
+
+
+def clean_html(code: str) -> str:
+    """HTML trơn: bỏ mọi thuộc tính trang trí (style, class, màu, độ rộng, căn lề) trên mọi thẻ, chỉ giữ
+    rowspan/colspan của ô bảng. Màu tự đặt làm chữ không đọc được trên giao diện tối của Obsidian (SBR p91)."""
+    def tag(m: re.Match) -> str:
+        close, name, attrs = m.groups()
+        if close:
+            return f"</{name.lower()}>"
+        keep = "".join(f' {k.lower()}="{v}"' for k, v in _KEEP_ATTR_RE.findall(attrs)
+                       if name.lower() in ("td", "th") and v != "1")
+        selfclose = "/" if attrs.rstrip().endswith("/") else ""
+        return f"<{name.lower()}{keep}{selfclose}>"
+    return _TAG_RE.sub(tag, code)
+
+
 def _strip_styling(code: str) -> str:
     """Bỏ phần trang trí (style/classDef Mermaid, màu, kích thước, thuộc tính HTML) trước khi đếm số."""
     return _CSS_RE.sub(" ", _STYLE_LINE_RE.sub(" ", code))

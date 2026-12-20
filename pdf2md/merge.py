@@ -17,6 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .engines.base import PAGE_MARK_RE, read_blocks
+from .figures.convert import clean_html
 from .figures.types import CONVERTED, DECOR, DESCRIBED, PHOTO, Figure, FigureResult
 from .pages import (Page, join_pages, level_headings_by_numbering, normalize_headings, page_marker,
                     process_pages, split_pages)
@@ -159,9 +160,10 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
     elif res.format == "latex":
         body = f"$$\n{out.strip('$').strip()}\n$$"
     elif res.format == "html":
-        body = re.sub(r"\n\s*\n", "\n", out)
+        body = re.sub(r"\n\s*\n", "\n", clean_html(out))
     elif res.format == "markdown":  # trang chép lại: HTML trong Markdown không được có dòng trống
-        body = re.sub(r"<table\b.*?</table>", lambda m: re.sub(r"\n\s*\n", "\n", m.group(0)), out, flags=re.S)
+        body = re.sub(r"<table\b.*?</table>", lambda m: re.sub(r"\n\s*\n", "\n", clean_html(m.group(0))), out,
+                      flags=re.S)
     else:  # callout
         body = out
     if uncertain:

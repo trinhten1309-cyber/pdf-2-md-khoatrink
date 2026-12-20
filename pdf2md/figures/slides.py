@@ -22,7 +22,7 @@ from typing import Callable
 
 from ..engines.base import PAGE_MARK_RE
 from . import prompts
-from .convert import _PLACEHOLDER_RE, _tokens, invented_numbers, invented_words
+from .convert import _PLACEHOLDER_RE, _tokens, clean_html, invented_numbers, invented_words
 from .types import CALLOUT, CHART, DIAGRAM, PAGE, TABLE, Figure, FigureResult
 from .vlm import extract_code
 
@@ -117,6 +117,7 @@ def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: 
         res["attempts"] = attempt + 1
         answer = vlm.ask(image, prompt, max_new_tokens=4096)
         _lang, code = extract_code(answer)
+        code = clean_html(code)
         err = slide_problem(code, page_text, ocr_text, min_coverage)
         if err is None:
             res.update(status="converted", output=code.strip())

@@ -76,6 +76,16 @@ def _shapes(pg, x_max: float):
     return boxes, ops, arrows
 
 
+def _is_white(color) -> bool:
+    """Chữ màu trắng (vd. chữ mẫu "Title" ẩn trong khung tròn của template, p163) — không phải nội dung."""
+    if not color or not isinstance(color, (tuple, list)):
+        return False
+    c = [float(x) for x in color if isinstance(x, (int, float))]
+    if len(c) == 4:
+        return all(x < 0.03 for x in c)
+    return bool(c) and all(x > 0.97 for x in c)
+
+
 def _words(pg, ppg, x_max: float):
     """(rect, chữ, đậm, cỡ) của từng từ. Chữ in dọc lấy cả dòng từ PyMuPDF (đọc đúng chiều); chữ ngang
     tách từ bằng pdfplumber (PDF này không có ký tự cách: PyMuPDF dính chữ 'Thegainorloss')."""
@@ -91,7 +101,7 @@ def _words(pg, ppg, x_max: float):
                 bold = any(sp["flags"] & 16 or "bold" in sp["font"].lower() for sp in ln["spans"])
                 out.append((r, text, bold, ln["spans"][0]["size"]))
     rot = [w[0] for w in out]
-    upright = ppg.filter(lambda o: o.get("object_type") != "char" or not any(
+    upright = ppg.filter(lambda o: o.get("object_type") != "char" or not _is_white(o.get("non_stroking_color")) and not any(
         r.contains(fitz.Point((o["x0"] + o["x1"]) / 2, (o["top"] + o["bottom"]) / 2)) for r in rot))
     for w in upright.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"]):
         r = _rect(w["x0"], w["top"], w["x1"], w["bottom"])
@@ -368,7 +378,7 @@ def _rotated_lines(pg, x_max: float) -> list[dict]:
                 continue
             r = fitz.Rect(ln["bbox"])
             text = "".join(sp["text"] for sp in ln["spans"]).strip()
-            if not text or r.x0 >= x_max or r.y1 < HEADER_Y:
+            if not text or r.x0 >= x_max or r.y1 < HEADER_Y or ln["spans"][0]["color"] == 0xFFFFFF:
                 continue
             ox, oy = ln["spans"][0]["origin"]
             out.append({"rect": r, "text": text, "x": ox, "y": oy, "angle": math.degrees(math.atan2(dy, dx)),
@@ -380,8 +390,9 @@ def _rotated_lines(pg, x_max: float) -> list[dict]:
 def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
     # Ký tự in xoay (ma trận không nằm ngang) bỏ ở đây — đã lấy cả dòng từ PyMuPDF. Không dựa vào cờ
     # `upright` của pdfplumber: với PDF này nó vẫn là True cho chữ xoay 90° (sai số -4e-08 trong ma trận).
-    src = ppg.filter(lambda o: o.get("object_type") != "char" or abs((o.get("matrix") or (1, 0))[0])
-                     >= abs((o.get("matrix") or (1, 0))[1]))
+    src = ppg.filter(lambda o: o.get("object_type") != "char" or (
+        abs((o.get("matrix") or (1, 0))[0]) >= abs((o.get("matrix") or (1, 0))[1])
+        and not _is_white(o.get("non_stroking_color"))))
     words = [w for w in src.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"])
              if w["x0"] < x_max and w["top"] >= HEADER_Y]
     lines: list[dict] = []
@@ -408,7 +419,7 @@ def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
     return blocks
 
 
-def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
+def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None = None) -> dict:
     """SVG đúng tỉ lệ cho phần sơ đồ của trang. Vùng sơ đồ = các nét vẽ (trừ đầu trang, thanh tiêu đề mục,
     cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang."""
     import pymupdf as fitz
@@ -424,7 +435,7 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
             continue
         if r.x0 >= x_max - 1 or r.y1 < HEADER_Y:
             continue
-        if r.y0 < 90 and r.height < 20 and r.width > 150:
+        if r.y0 < 85 and r.height < 20 and r.width > 200:  # thanh tiêu đề mục (khung sơ đồ hẹp hơn, p225)
             bars.append(fitz.Rect(r))
             continue
         drawings.append(dr)
@@ -440,14 +451,53 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
     rotated = [r for r in _rotated_lines(pg, x_max)
                if (r["rect"].intersects(region + (-6, -6, 6, 6)) or _known(r["text"]) not in known)
                and not any(r["rect"].intersects(x) for x in bars)]
-    blocks = []
+    headings = {_known(re.sub(r"^#+\s*", "", ln)) for ln in known_text.split("\n") if ln.lstrip().startswith("#")}
+    lrect = lambda l: fitz.Rect(l["x0"], l["top"], l["x1"], l["bottom"])  # noqa: E731
+    line_text = lambda l: " ".join(w["text"] for w in l["words"])  # noqa: E731
+    cands, keep = [], []
     for b in _text_blocks(ppg, x_max):
         br = fitz.Rect(min(l["x0"] for l in b), b[0]["top"], max(l["x1"] for l in b), b[-1]["bottom"])
-        if any(br.intersects(x) for x in bars):
-            continue
         text = " ".join(w["text"] for l in b for w in l["words"])
-        if br.intersects(region + (-6, -6, 6, 6)) or _known(text) not in known:
-            blocks.append((br, b))
+        if any(br.intersects(x) for x in bars):
+            # Tiêu đề mục trên thanh: chỉ giữ dòng engine bỏ sót (p964 "2.1 Reclassification adjustments"); xét
+            # từng dòng vì tên chương 2 dòng có thể dính vào khối của thanh ngay dưới (p103 "OF REVENUE").
+            for l in b:
+                k = _known(line_text(l))
+                in_heads = any(h.endswith(k) for h in book_headings or ()) if len(k) >= 6 else k in (book_headings or ())
+                if k not in known and not in_heads:
+                    cands.append((lrect(l), [l]))
+                    keep.append(True)
+            continue
+        key = _known(text)
+        if key and any(h.endswith(key) for h in headings if len(key) >= 8 or h == key):
+            # tiêu đề nằm sát sơ đồ ("2.3.1. Significant…", "3.2.2.Professional…") đã là heading Markdown
+            continue
+        cands.append((br, b))
+        keep.append(br.intersects(region + (-6, -6, 6, 6)) or _known(text) not in known)
+    # Chữ đặt ngay cạnh sơ đồ, trong cùng dải dọc (3 yêu cầu bên phải vòng tròn, p163) là một phần của sơ đồ.
+    grown = True
+    while grown:
+        grown = False
+        for i, (br, _) in enumerate(cands):
+            mid = (br.y0 + br.y1) / 2
+            gap = max(br.x0 - region.x1, region.x0 - br.x1)
+            if not keep[i] and region.y0 <= mid <= region.y1 and gap < 15:
+                keep[i] = grown = True
+                region |= br
+    # Dòng căn đều hai bên có khoảng trống rộng giữa các từ nên bị tách thành mảnh riêng ("out ⎵ insurance
+    # policies"); mảnh nằm cùng hàng, sát một khối đã giữ thì cũng giữ, không thì mất chữ giữa câu (p705).
+    changed = True
+    while changed:
+        changed = False
+        for i, (br, b) in enumerate(cands):
+            if keep[i]:
+                continue
+            for j, (br2, b2) in enumerate(cands):
+                if keep[j] and any(abs(l["top"] - l2["top"]) < 1.5 and min(abs(l["x0"] - l2["x1"]), abs(l2["x0"] - l["x1"]))
+                                   < 3 * l["size"] for l in b for l2 in b2):
+                    keep[i] = changed = True
+                    break
+    blocks = [c for c, k in zip(cands, keep) if k]
     if sum(len(b[1]) for b in blocks) < 2:
         res["reasons"].append("sơ đồ gần như không có chữ (chữ nằm trong ảnh)")
         return res
@@ -476,13 +526,17 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
                 t = html.escape(w["text"])
                 parts.append(f'<tspan font-weight="bold">{t}</tspan>' if "bold" in w["fontname"].lower() else t)
             line = " ".join(parts).replace('</tspan> <tspan font-weight="bold">', " ")
-            g.append(f'<text x="{ln["x0"]:.0f}" y="{ln["bottom"] - 0.2 * ln["size"]:.0f}" '
-                     f'font-size="{ln["size"]:.1f}">{line}</text>')
+            # textLength = bề rộng dòng trong PDF: font máy người đọc (Arial…) rộng/hẹp hơn font gốc nên
+            # không ép thì chữ tràn khỏi khung hoặc bị cắt ở mép hình (p163 "which i…").
+            x0 = round(ln["x0"])
+            g.append(f'<text x="{x0}" y="{ln["bottom"] - 0.2 * ln["size"]:.0f}" font-size="{ln["size"]:.1f}" '
+                     f'textLength="{ln["x1"] - x0:.0f}" lengthAdjust="spacing">{line}</text>')
         texts.append(((round(br.y0 / 8), br.x0), "<g>" + "".join(g) + "</g>"))
     for r in rotated:
         bold = ' font-weight="bold"' if r["bold"] else ""
         texts.append(((round(r["rect"].y0 / 8), r["rect"].x0),
                       f'<text x="{r["x"]:.1f}" y="{r["y"]:.1f}" font-size="{r["size"]:.1f}"{bold} '
+                      f'textLength="{max(r["rect"].width, r["rect"].height):.0f}" lengthAdjust="spacing" '
                       f'transform="rotate({r["angle"]:.0f} {r["x"]:.1f} {r["y"]:.1f})">{html.escape(r["text"])}</text>'))
     texts = [t for _, t in sorted(texts, key=lambda t: t[0])]
     pad = 4
@@ -545,7 +599,10 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         pages = [p for p in pages if p + 1 in set(only)]
     todo = [p for p in pages if p not in done or lcfg.get("redo")]
     raw_path = work_dir / "book_raw.md"
-    bodies = page_bodies(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else {}
+    raw_text = raw_path.read_text(encoding="utf-8") if raw_path.exists() else ""
+    bodies = page_bodies(raw_text)
+    # Tên mục trên thanh đầu trang bị bỏ khỏi chữ trang (header lặp) nhưng vẫn là tiêu đề ở trang khác.
+    book_headings = {_known(h) for h in re.findall(r"^#+\s*(.+)$", raw_text, re.M)} - {""}
     ldir = layout_dir(work_dir)
     ldir.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open(cfg["input_pdf"])
@@ -560,8 +617,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         try:
             why: list[str] = []
             for kind in order:
-                fn = svg_clone_page if kind == "svg" else clone_page
-                r = fn(doc[idx], pl.pages[idx], known)
+                r = (svg_clone_page(doc[idx], pl.pages[idx], known, book_headings) if kind == "svg"
+                     else clone_page(doc[idx], pl.pages[idx], known))
                 r["kind"] = kind
                 r["reasons"] = why + r["reasons"]
                 if r["accepted"]:

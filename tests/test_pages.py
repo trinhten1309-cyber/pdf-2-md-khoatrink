@@ -158,3 +158,22 @@ def test_clean_mineru_table_html():
 
     assert clean_table_html('<td rowspan=1 colspan=1>S&#x27;s</td><td colspan="2">x</td>') == \
         "<td>S's</td><td colspan=\"2\">x</td>"
+
+
+def test_dedupe_headings_drops_running_slide_headers():
+    from pdf2md.pages import dedupe_headings
+
+    md = "\n".join([
+        "## I. ETHICS", "", "### 3. Ethic code", "", "#### 3.2 Ethical considerations", "", "Body A", "",
+        '<div align="right"><sub>— PDF p.16 —</sub></div>', "",
+        # trang sau: tiêu đề in lại, đảo thứ tự, dính hai số
+        "## I. ETHICS", "", "#### 3.2 3.2.2. Professional competence", "", "##### Ethical considerations", "",
+        "### 3. Ethic code", "", "Body B", "",
+        "## II. NEXT PART", "", "### 3. Ethic code", "", "Body C",
+    ])
+    out = dedupe_headings(md)
+    assert out.count("## I. ETHICS") == 1
+    assert out.count("Ethic code") == 2  # mở lại dưới phần II là tiêu đề mới, không phải lặp
+    assert "Ethical considerations" in out and out.count("Ethical considerations") == 1
+    assert "##### 3.2.2. Professional competence" in out and "3.2 3.2.2" not in out
+    assert "Body A" in out and "Body B" in out and "Body C" in out

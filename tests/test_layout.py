@@ -115,3 +115,16 @@ def test_svg_clone_keeps_text_and_reads_rotated_label_once(tmp_path):
         assert t in svg
     assert svg.count("Subsequent measurement") == 1 and 'transform="rotate(-90' in svg
     assert svg.index("Subsequent measurement") < svg.index("Fair value model")  # thứ tự đọc: nhãn trước hàng
+
+
+def test_strip_cloned_text_removes_lines_already_in_the_diagram():
+    from pdf2md.merge import strip_cloned_text
+
+    svg = ('<svg><text>Accounting knowledge</text><text>becomes <tspan>out-of-date</tspan></text>'
+           '<text>very quickly</text><text>Insufficient <tspan>time</tspan></text></svg>')
+    body = "\n".join(["#### 3.2.2 Professional competence", "", "Accounting knowledge becomes out-of-date very quickly",
+                      "", "Insufficient time", "", "An intro sentence that is not in the diagram at all.", "",
+                      "<!-- pdf2md:figure fig_p016_01 -->"])
+    out = strip_cloned_text(body, svg)
+    assert "Accounting knowledge" not in out and "Insufficient time" not in out
+    assert "#### 3.2.2 Professional competence" in out and "An intro sentence" in out and "fig_p016_01" in out

@@ -298,6 +298,97 @@ def level_headings_by_numbering(md: str) -> str:
     return _HEADING_RE.sub(sub, md)
 
 
+_DOUBLE_NUM_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+(\1\.\d+(?:\.\d+)*\.?)\s*(.*)$")
+_LEAD_NUM_RE = re.compile(r"^(?:(?:chapter|part)\s+\w+[:.]?|[IVXL]+\.|\d+(?:\.\d+)*\.?)\s*", re.I)
+
+
+def _head_key(title: str) -> str:
+    """Khoá so sánh tiêu đề: bỏ số mục đầu dòng, dấu, hoa/thường ("3.2 Ethical…" == "Ethical…")."""
+    plain = re.sub(r"[*_`]", "", title).strip()
+    return re.sub(r"[^a-z0-9]", "", _LEAD_NUM_RE.sub("", plain).lower()) or re.sub(r"[^a-z0-9]", "", plain.lower())
+
+
+def dedupe_headings(md: str) -> str:
+    """Slide in lại tiêu đề chương/mục ở đầu mỗi trang → cùng một tiêu đề lặp hàng chục lần, làm rối mục lục
+    Obsidian. Với mỗi cụm tiêu đề liền nhau (chỉ cách bởi dòng trống/dấu trang), bỏ tiêu đề trùng với một
+    tiêu đề đang mở (so theo chữ, bỏ số mục), rồi mới cập nhật trạng thái — nên cụm bị đảo thứ tự
+    ("3.2.2…", "Ethical…", "3. Ethic code") vẫn gộp đúng. Đồng thời sửa tiêu đề dính hai số
+    "3.2 3.2.2. Professional competence" → "##### 3.2.2. Professional competence"."""
+    lines = md.split("\n")
+    # Engine hay làm rơi số mục ở một trang ("Determine transaction price" thay vì "2.3 Determine…"): mượn
+    # tiêu đề có số cùng tên ở gần đó (±400 dòng) để đặt đúng cấp và gộp được với các trang khác.
+    numbered_at: dict[str, list[tuple[int, str, int]]] = {}
+    for n, ln in enumerate(lines):
+        hm = _HEADING_RE.match(ln)
+        if hm:
+            t = re.sub(r"[*_`]", "", hm.group(2).strip())
+            dm = _DOUBLE_NUM_RE.match(t)
+            t = f"{dm.group(2)} {dm.group(3)}".strip() if dm else t
+            for rx, lvl in _NUMBERED_HEADINGS:
+                if rx.match(t):
+                    numbered_at.setdefault(_head_key(t), []).append((n, t, lvl))
+                    break
+    for n, ln in enumerate(lines):
+        hm = _HEADING_RE.match(ln)
+        if not hm:
+            continue
+        t = re.sub(r"[*_`]", "", hm.group(2).strip())
+        if any(rx.match(t) for rx, _ in _NUMBERED_HEADINGS):
+            continue
+        near = [c for c in numbered_at.get(_head_key(t), []) if abs(c[0] - n) <= 400]
+        if near:
+            _, title, lvl = min(near, key=lambda c: abs(c[0] - n))
+            lines[n] = "#" * lvl + " " + title
+    open_: dict[int, str] = {}  # cấp → khoá tiêu đề đang mở
+    numbered: dict[int, bool] = {}  # cấp → tiêu đề đang mở ở cấp đó có số mục không
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        m = _HEADING_RE.match(lines[i])
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i  # gom cụm tiêu đề liền nhau
+        while j < len(lines):
+            s = lines[j].strip()
+            if not s or s.startswith(("<div align=", "<!--")):
+                j += 1
+                continue
+            if not _HEADING_RE.match(lines[j]):
+                break
+            j += 1
+        seen_keys = set(open_.values())
+        for k in range(i, j):
+            hm = _HEADING_RE.match(lines[k])
+            if not hm:
+                out.append(lines[k])
+                continue
+            level, title = len(hm.group(1)), hm.group(2).strip()
+            dm = _DOUBLE_NUM_RE.match(re.sub(r"[*_`]", "", title))
+            if dm:
+                title = f"{dm.group(2)} {dm.group(3)}".strip()
+                level = min(6, 2 + dm.group(2).rstrip(".").count(".") + 1)
+            key = _head_key(title)
+            if key and key in seen_keys:
+                continue
+            is_num = any(rx.match(re.sub(r"[*_`]", "", title)) for rx, _ in _NUMBERED_HEADINGS)
+            if not is_num:
+                # Tiêu đề không số (nhãn "Treatment:", "Example 4…") nằm trong mục có số đang mở: không được
+                # cao cấp hơn mục đó, nếu không nó "đóng" mục 2./2.3/2.3.1 và các trang sau in lại cả loạt.
+                deepest = max((lv for lv in open_ if numbered.get(lv)), default=0)
+                level = max(level, min(6, deepest + 1))
+            for lv in [lv for lv in open_ if lv >= level]:
+                seen_keys.discard(open_.pop(lv))  # mục cấp sâu hơn đã đóng: tiêu đề trùng tên sau đó là mục mới
+                numbered.pop(lv, None)
+            seen_keys.add(key)
+            open_[level] = key
+            numbered[level] = is_num
+            out.append("#" * level + " " + title)
+        i = j
+    return "\n".join(out)
+
+
 def normalize_headings(md: str) -> str:
     """Dồn cấp tiêu đề cho liên tục (vd chỉ dùng 2,3,5 → 1,2,3) và bỏ ** thừa."""
     levels = sorted({len(m.group(1)) for m in _HEADING_RE.finditer(md)})

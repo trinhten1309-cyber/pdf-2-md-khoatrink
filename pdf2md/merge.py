@@ -16,13 +16,13 @@ import shutil
 from dataclasses import asdict
 from pathlib import Path
 
-from .engines.base import PAGE_MARK_RE, read_blocks
+from .engines.base import PAGE_MARK, PAGE_MARK_RE, read_blocks
 from .figures.convert import clean_html
 from .figures.types import CALLOUT, CHART, CONVERTED, DECOR, DESCRIBED, DIAGRAM, PHOTO, TABLE, Figure, FigureResult
 
 LAYOUT_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
-from .pages import (Page, join_pages, level_headings_by_numbering, normalize_headings, page_marker,
-                    process_pages, split_pages)
+from .pages import (Page, dedupe_headings, join_pages, level_headings_by_numbering, normalize_headings,
+                    page_marker, process_pages, split_pages)
 from .photos import image_link, original_block, render_photo
 
 FIG_TOKEN = "<!-- pdf2md:figure {} -->"
@@ -196,6 +196,64 @@ def replace_slide_pages(raw: str, good: dict[int, dict]) -> str:
     return "".join(out)
 
 
+_TABLE_SEP_RE = re.compile(r"^\|?[\s:|-]+\|[\s:|-]*$")
+
+
+def _norm(text: str) -> str:
+    import html as _html
+    return re.sub(r"[^a-z0-9]", "", _html.unescape(re.sub(r"<[^>]+>", " ", text)).lower())
+
+
+def strip_cloned_text(body: str, clone_html: str) -> str:
+    """Bỏ các dòng chữ của engine mà sơ đồ clone (SVG/bảng) đã chứa — tránh nội dung sơ đồ hiện hai lần
+    (một lần trải phẳng, một lần trong hình). Giữ tiêu đề, dấu hình, dấu trang và chữ nằm ngoài sơ đồ.
+
+    Một dòng coi là trùng khi ≥80% cặp từ liền nhau của nó (ghép không dấu cách, nên khớp cả chữ PDF
+    thiếu dấu cách như "thefinancial") có trong chữ của bản clone; dòng 1–2 từ thì phải khớp nguyên dòng."""
+    target = _norm(clone_html)
+    out: list[str] = []
+    dropped_prev = False
+    for line in body.split("\n"):
+        s = line.strip()
+        label = re.sub(r"^#+\s*", "", s) if s.startswith("#") else ""
+        if (label and len(label.split()) <= 4 and not re.match(r"(?i)(example|\d|[IVXL]+\.)", label)
+                and len(_norm(label)) >= 3 and _norm(label) in target):
+            continue  # nhãn trong sơ đồ bị engine coi là tiêu đề ("### Treatment:", "###### Note:")
+        if not s or s.startswith(("#", "<!--")) or FIG_TOKEN_RE.search(s):
+            out.append(line)
+            dropped_prev = False if s else dropped_prev
+            continue
+        if _TABLE_SEP_RE.match(s):
+            if not dropped_prev:
+                out.append(line)
+            continue
+        words = [w for w in (_norm(w) for w in re.sub(r"<[^>]+>", " ", s).split()) if w]
+        if len(words) >= 3:
+            pairs = [a + b for a, b in zip(words, words[1:])]
+            dup = sum(p in target for p in pairs) >= 0.8 * len(pairs)
+        else:
+            n = "".join(words)
+            dup = len(n) >= 4 and n in target
+        if dup:
+            dropped_prev = True
+            continue
+        out.append(line)
+        dropped_prev = False
+    return "\n".join(out)
+
+
+def _strip_layout_pages(raw: str, pages: dict[int, str]) -> str:
+    parts = re.split(PAGE_MARK_RE, raw)  # [trước trang đầu, số, nội dung, số, nội dung, ...]
+    for i in range(1, len(parts) - 1, 2):
+        idx = int(parts[i])
+        if idx in pages:
+            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx])
+    out = [parts[0]]
+    for i in range(1, len(parts) - 1, 2):
+        out += [PAGE_MARK.format(parts[i]), parts[i + 1]]
+    return "".join(out)
+
+
 def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, FigureResult],
            book_name: str, slides: dict[int, dict] | None = None, layouts: dict[int, dict] | None = None) -> Path:
     raw = (work_dir / "book_raw.md").read_text(encoding="utf-8")
@@ -214,6 +272,8 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
         f, r = figures.get(fid), results.get(fid)
         if f and r and f.page in layouts and f.page not in good and r.kind in LAYOUT_KINDS:
             layout_fig.setdefault(f.page, fid)
+    if layout_fig:
+        raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in layout_fig})
 
     def fig_sub(m: re.Match) -> str:
         fid = m.group(1)
@@ -235,6 +295,8 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
 
     md = FIG_TOKEN_RE.sub(fig_sub, raw)
     md = re.sub(PAGE_MARK_RE, page_sub, md)
+    if pcfg.get("dedupe_headings", True):
+        md = dedupe_headings(md)
     md = re.sub(r"\n{3,}", "\n\n", md).strip() + "\n"
     out = output_dir / f"{book_name}.md"
     out.write_text(md, encoding="utf-8")

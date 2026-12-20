@@ -79,3 +79,36 @@ Các đợt sau soát trên bản mới (sau figures5).
   4 chữ nằm trong ảnh) giữ bản VLM cũ.
 - Đã kiểm bằng mắt: p4, p16, p57, p92, p102, p129, p160 (bảng), p178, p196, p212, p226, p737 (chữ xoay).
 - Còn biết: chữ dính khi PDF thiếu dấu cách ("thefinancial", p226).
+
+## Đợt 2 (bản v4, 2026-12-20) — soát kỹ phần trình bày, lỗi lặp
+
+Quét tự động cả sách trước khi soát:
+- **Chữ sơ đồ hiện hai lần**: 157 trang SVG vẫn giữ chữ MinerU trải phẳng của chính sơ đồ (556 đoạn) →
+  `merge.strip_cloned_text` bỏ dòng đã có trong bản clone (≥80% cặp từ liền nhau khớp). Còn 0.
+- **Tiêu đề slide in lại mỗi trang**: 1105 tiêu đề trùng mục đang mở → `pages.dedupe_headings` (bỏ trùng theo
+  chữ, sửa "3.2 3.2.2.", mượn số mục bị rơi từ tiêu đề cùng tên ±400 dòng, nhãn không số không được cao cấp hơn
+  mục có số đang mở). 4794 → 2502 tiêu đề.
+- **Mất chữ trong SVG** (dòng căn đều bị tách mảnh p705, khung sơ đồ cao bị coi là thanh tiêu đề p225, chữ cạnh
+  sơ đồ p163, chữ trắng ẩn "Title" p163, chữ tràn/cắt do font) → sửa trong `layout.svg_clone_page`;
+  kiểm chéo từ ≥5 chữ của PDF trên mọi trang SVG: không còn thiếu.
+
+| Trang | Loại mẫu | Đánh giá | Ghi chú |
+|---|---|---|---|
+| 90 | photo-described | Đúng | Bìa chương |
+| 92 | ngẫu nhiên | Đúng | SVG |
+| 96 | diagram | Đúng | SVG (trước: Mermaid quá nhỏ) |
+| 103 | chart | Đúng (sau sửa) | SVG từng vẽ lại tên chương/mục đầu trang; "Treatment:" thành tiêu đề cấp 3 làm đứt mục lục |
+| 104 | ngẫu nhiên | Đúng | |
+| 141 | số lạ | **Sai (cấu trúc)** | Sơ đồ Yes/No không được nhận là hình → không clone; mất "No"/"Yes" |
+| 149 | ngẫu nhiên | **Sai (cấu trúc)** | Cặp điều kiện → kết quả bị trải phẳng; "A Contract asset" thành tiêu đề |
+| 160 | table | Đúng | Bảng HTML rowspan; bỏ "Note:" thừa |
+| 163 | diagram | Nhỏ | Đủ 3 yêu cầu trong SVG; số 1–3 là ảnh nên không hiện |
+| 165 | độ phủ thấp | Đúng (sau sửa) | SVG từng vẽ lại tên mục đầu trang |
+| 169 | độ phủ thấp | Đúng | Bảng MinerU |
+| 173 | ngẫu nhiên | Đúng | SVG |
+| 174 | ngẫu nhiên | Đúng | |
+| 177 | diagram | Đúng | SVG |
+
+Còn mở: sơ đồ mà bước hình không nhận ra (p141, p149, p44, p297…). Quét vector: 266 trang có ≥3 khung chữ mà
+chưa clone và MinerU không ra bảng; 123 trang trong đó có mũi tên/đường nối. Chưa clone vì lẫn trang chỉ là
+hộp chú thích (p77, p415) — cần chọn tiêu chí.

@@ -52,6 +52,7 @@ DEFAULTS: dict[str, Any] = {
         "marker": "visible",            # visible | comment | off
         "show_printed_number": True,
         "strip_headers": True,
+        "dedupe_headings": True,        # bỏ tiêu đề chương/mục slide in lại ở đầu mỗi trang (trùng mục đang mở)
         "heading_levels": "auto",       # auto: tiêu đề cùng một cấp → đặt cấp theo cách đánh số | off
         "printed_offset": None,         # dự phòng: số in = trang PDF + offset (khi engine bỏ header/footer)
         "body_start": None,             # trang PDF (từ 1) bắt đầu áp dụng printed_offset

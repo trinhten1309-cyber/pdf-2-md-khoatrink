@@ -38,6 +38,10 @@ MAX_TOKENS = {"table": 4096, "chart": 3072, "diagram": 3072, "formula": 1024, "c
 # (lượt thử SBR: 2048+ token thẻ <div> lồng nhau cho một hình chỉ có dòng kẻ, ~5 phút/hình).
 TOKENS_BASE, TOKENS_PER_WORD = 384, 24
 _NOT_A_FIGURE_RE = re.compile(r"\b(not|no)\s+(a\s+)?(diagram|table|chart|formula|figure)\b", re.I)
+# VLM chép nguyên mẫu "Answer format" trong prompt (lượt SBR cả sách p1072: "<p>One-sentence summary.</p>"
+# kèm bảng số bịa 100/150/200 cho một hình quạt chỉ có 01/02/03).
+_PLACEHOLDER_RE = re.compile(r"one-sentence summary|<p>\s*(?:…|\.\.\.)\s*</p>|^[>\s]*content\.\.\.\s*$|^[>\s]*\[!note\]\s*title\s*$",
+                             re.I | re.M)
 
 
 def token_budget(kind: str, words: int | None) -> int:
@@ -168,6 +172,33 @@ def check_page_output(output: str, page_text: str, min_coverage: float = 0.85) -
     return True, ""
 
 
+# Số trong câu trả lời: không dính chữ cái/#/_ (bỏ id nút Mermaid "B12", mã màu, "20X8").
+_OUT_NUM_RE = re.compile(r"(?<![A-Za-z#_\d.,])\d[\d,.]*\d(?![A-Za-z_\d])|(?<![A-Za-z#_\d.,])\d{2,}(?![A-Za-z_\d])")
+_STYLE_LINE_RE = re.compile(r"^\s*(?:style|classDef|linkStyle|class)\s.*$", re.M)
+_CSS_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|pt|em|rem|%)|\b(?:style|width|height|colspan|rowspan)"
+                     r"\s*=\s*(?:\"[^\"]*\"|'[^']*'|\S+)", re.I)
+
+
+def _strip_styling(code: str) -> str:
+    """Bỏ phần trang trí (style/classDef Mermaid, màu, kích thước, thuộc tính HTML) trước khi đếm số."""
+    return _CSS_RE.sub(" ", _STYLE_LINE_RE.sub(" ", code))
+
+
+def _num_key(tok: str) -> str:
+    return re.sub(r"[^\d]", "", tok)
+
+
+def invented_numbers(output: str, reference: str) -> list[str]:
+    """Số (≥ 2 chữ số) trong câu trả lời mà không có trong chữ tham chiếu (OCR của hình + lớp chữ trang).
+
+    So theo chữ số thuần (bỏ dấu , . ) để "1,200" ≙ "1200"; số một chữ số bỏ qua (nhãn bước 1, 2, 3).
+    """
+    ref = {_num_key(t) for t in _tokens(reference) if t[0].isdigit()}
+    ref_digits = " ".join(ref)
+    out = sorted({t.replace(",", "").rstrip(".") for t in _OUT_NUM_RE.findall(_strip_styling(output))})
+    return [t for t in out if _num_key(t) not in ref and f" {_num_key(t)} " not in f" {ref_digits} "]
+
+
 def text_layer_markdown(page_text: str) -> str:
     """Phương án cuối: chữ của lớp chữ PDF, mỗi dòng một dòng (bỏ dòng 'Your Notes'/số trang)."""
     lines = []
@@ -222,8 +253,20 @@ def classify_by_size(image: str, fig: Figure, fcfg: dict, page_texts: PageTexts 
     return None, info
 
 
+def output_problem(code: str, ref_text: str | None) -> str | None:
+    """Lỗi nội dung không phụ thuộc định dạng: chép mẫu trong prompt, hoặc số không có trong hình/trang."""
+    if _PLACEHOLDER_RE.search(code):
+        return "câu trả lời chép nguyên mẫu trong prompt (vd 'One-sentence summary'), không phải nội dung hình"
+    if ref_text:
+        inv = invented_numbers(code, ref_text)
+        if inv:
+            return f"có số không có trong hình: {', '.join(inv[:10])} — chỉ chép số in trong hình, không tự đặt số"
+    return None
+
+
 def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int,
-                       res: FigureResult, image_words: int | None = None) -> None:
+                       res: FigureResult, image_words: int | None = None,
+                       ref_text: str | None = None) -> None:
     """3b–3d: gọi VLM theo prompt của loại hình, kiểm tra, thử lại khi lỗi."""
     label = fig.printed_page or f"PDF {fig.page + 1}"
     original = prompts.render(kind, page=label, context_before=fig.context_before,
@@ -242,6 +285,11 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
             # Hình gần như không có chữ mà câu trả lời rất dài: VLM chép phần văn bản xung quanh.
             ok, err = False, "hình gần như không có chữ nhưng câu trả lời dài: không chép văn bản xung quanh"
         if ok:
+            problem = output_problem(code, ref_text)
+            if problem:
+                ok, err = False, problem
+                res.signals.setdefault("validators", []).append("grounding")
+        if ok:
             res.status, res.output, res.format = CONVERTED, code, fmt
             return
         res.errors.append(f"lần {attempt + 1} ({fmt}): {err}")
@@ -256,6 +304,7 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
     image = str(output_dir / fig.image)
     res = FigureResult(id=fig.id, kind=KEEP, status=KEPT)
     words = None
+    image_text = None
     size_kind, size_info = classify_by_size(image, fig, fcfg, page_texts) if not override else (None, {})
 
     if override:
@@ -269,8 +318,11 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
             feats = None
             res.errors.append(f"không tính được đặc trưng ảnh: {exc}")
         words = fig.words if fig.words is not None else count_words(fig.text)
-        if words is None and word_counter is not None:
-            words = word_counter(image)
+        image_text = fig.text
+        if (words is None or image_text is None) and word_counter is not None:
+            image_text = word_counter.text(image)
+            if words is None:
+                words = count_words(image_text)
         res.signals.update(size_info)
         if is_blank_lines(image, feats, words):
             res.kind, res.signals = DECOR, {**size_info, "words": words, "blank_lines": True}
@@ -312,8 +364,31 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
         res.errors.append("hình không có chữ: giữ ảnh gốc")
     else:
         convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res,
-                           image_words=words)
+                           image_words=words, ref_text=grounding_text(image_text, fig, page_texts))
     return res
+
+
+def grounding_text(image_text: str | None, fig: Figure, page_texts: PageTexts | None) -> str | None:
+    """Chữ tham chiếu để kiểm tra số: OCR của hình + lớp chữ của trang. Không OCR được hình → None
+    (không kiểm tra, tránh loại oan số chỉ có trong ảnh raster)."""
+    if image_text is None:
+        return None
+    pt = page_texts.get(fig.page) if page_texts else None
+    return "\n".join([image_text, pt[2] if pt else ""])
+
+
+def cached_has_problem(fig: Figure, res: FigureResult, output_dir: Path, word_counter: WordCounter | None,
+                       page_texts: PageTexts | None) -> str | None:
+    """Kiểm tra lại kết quả đã lưu (từ phiên trước, trước khi có kiểm tra số) để xử lý lại hình bịa số."""
+    if res.status != CONVERTED or res.kind in (PAGE, FORMULA) or res.source == "override" or not res.output:
+        return None
+    image_text = fig.text
+    if image_text is None and word_counter is not None:
+        try:
+            image_text = word_counter.text(str(output_dir / fig.image))
+        except Exception:  # noqa: BLE001
+            image_text = None
+    return output_problem(res.output, grounding_text(image_text, fig, page_texts))
 
 
 def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg: dict,
@@ -344,8 +419,19 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
             or (ov is None and cached.source == "override")
         if stale:
             todo.append(fig)
-    print(f"Hình: {len(figures)} tổng, {len(todo)} cần xử lý", flush=True)
     page_texts = PageTexts(cfg.get("input_pdf"))
+    redo = 0
+    for fig in figures:
+        cached = results.get(fig.id)
+        if cached is None or fig in todo or (only and fig.id not in only):
+            continue
+        problem = cached_has_problem(fig, cached, output_dir, word_counter, page_texts)
+        if problem:
+            todo.append(fig)
+            redo += 1
+            print(f"  xử lý lại {fig.id}: {problem[:120]}", flush=True)
+    print(f"Hình: {len(figures)} tổng, {len(todo)} cần xử lý ({redo} hình đã lưu bị kiểm tra lại không đạt)",
+          flush=True)
     t0 = time.time()
     errors_in_row = 0
     for i, fig in enumerate(todo, 1):

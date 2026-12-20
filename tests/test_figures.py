@@ -304,3 +304,44 @@ def test_busy_photo_with_straight_edges_counts_as_photo():
     assert features_look_like_photo(city)
     diagram = ImageFeatures(512, 232, 83, 0.79, 0.0, False)
     assert not features_look_like_photo(diagram)
+
+
+def test_invented_numbers_and_placeholder_rejected():
+    from pdf2md.figures.convert import convert_structured, invented_numbers, output_problem
+    from pdf2md.figures.types import CONVERTED, FAILED, Figure, FigureResult
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    ref = "01 If an associate uses policies 02 reporting dates 03 IFRS 10 $1,200"
+    assert invented_numbers("<td>01</td><td>1200</td><td>IFRS 10</td>", ref) == []
+    assert invented_numbers("<td>100</td><td>150</td><td>01</td>", ref) == ["100", "150"]
+    assert "mẫu" in output_problem("<p>One-sentence summary.</p><table></table>", None)
+    assert output_problem("<table><tr><td>01</td></tr></table>", None) is None  # không OCR được → không kiểm
+
+    fake = "```html\n<p>Trend.</p><table><tr><td>First</td><td>100</td></tr></table>\n```"
+    good = "```html\n<p>Steps.</p><table><tr><td>01</td><td>If an associate uses policies</td></tr></table>\n```"
+    answers = iter([fake, good])
+    res = FigureResult(id="f", kind="chart", status="kept")
+    convert_structured(ScriptedVLM(lambda i, p: next(answers)), "x.png", Figure("f", 0, "Picture", "x.png"),
+                       "chart", 1, res, image_words=12, ref_text=ref)
+    assert res.status == CONVERTED and "100" in res.errors[0] and "grounding" in res.signals["validators"]
+
+    res = FigureResult(id="f", kind="chart", status="kept")
+    convert_structured(ScriptedVLM(lambda i, p: fake), "x.png", Figure("f", 0, "Picture", "x.png"),
+                       "chart", 1, res, image_words=12, ref_text=ref)
+    assert res.status == FAILED  # vẫn bịa số sau khi thử lại → giữ ảnh
+
+
+def test_cached_result_with_invented_numbers_is_redone(tmp_path):
+    from pdf2md.figures.convert import cached_has_problem
+    from pdf2md.figures.types import CONVERTED, Figure, FigureResult
+
+    class FakeOCR:
+        def text(self, path):
+            return "01 02 03 equity method"
+
+    fig = Figure("f", 0, "Picture", "x.png")
+    bad = FigureResult(id="f", kind="chart", status=CONVERTED, output="<table><td>150</td></table>")
+    ok = FigureResult(id="f", kind="chart", status=CONVERTED, output="<table><td>02</td></table>")
+    assert cached_has_problem(fig, bad, tmp_path, FakeOCR(), None)
+    assert cached_has_problem(fig, ok, tmp_path, FakeOCR(), None) is None
+    assert cached_has_problem(fig, bad, tmp_path, None, None) is None

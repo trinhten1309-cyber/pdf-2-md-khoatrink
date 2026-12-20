@@ -175,10 +175,37 @@ def cmd_wait(args) -> None:
 
 
 def cmd_output(args) -> None:
+    """Tải output kernel theo từng trang (page_size lớn), tự chờ khi Kaggle trả 429.
+
+    kernels_output() mặc định 20 file/lần gọi và tự gọi tiếp mọi trang → output hàng nghìn file
+    (output/_work của cả sách) bị 429 Too Many Requests giữa chừng. Ở đây gọi từng trang (page_token
+    khác None nên thư viện không tự đệ quy), thử lại có giãn cách, và không tải lại file đã có.
+    """
+    from requests.exceptions import HTTPError
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    api().kernels_output(args.kernel, str(out), force=True, quiet=True)
-    print(f"Đã tải kết quả về {out}")
+    a = api()
+    token, n_pages, n_files = "", 0, 0
+    while True:
+        for attempt in range(8):
+            try:
+                files, nxt = a.kernels_output(args.kernel, str(out), file_pattern=args.pattern, force=False,
+                                              quiet=True, page_token=token, page_size=args.page_size)
+                break
+            except HTTPError as exc:
+                code = getattr(exc.response, "status_code", None)
+                if code not in (429, 500, 502, 503, 504) or attempt == 7:
+                    raise
+                wait = 30 * (attempt + 1)
+                print(f"HTTP {code}, chờ {wait}s rồi thử lại trang {n_pages + 1}", flush=True)
+                time.sleep(wait)
+        n_pages += 1
+        n_files += len(files)
+        if not nxt:
+            break
+        token = nxt
+    print(f"Đã tải kết quả về {out} ({n_files} file, {n_pages} trang)")
 
 
 def cmd_fetch(args) -> None:
@@ -227,6 +254,8 @@ def main(argv=None) -> None:
             p.add_argument("--timeout", type=int, default=6 * 3600)
         if name == "output":
             p.add_argument("--out", required=True)
+            p.add_argument("--pattern", help="regex: chỉ tải file có tên khớp (vd '^(run|output/[^/]+$)')")
+            p.add_argument("--page-size", type=int, default=500)
         p.set_defaults(fn=fn)
     args = ap.parse_args(argv)
     args.fn(args)

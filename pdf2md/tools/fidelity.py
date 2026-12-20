@@ -13,7 +13,7 @@ import html
 import re
 from pathlib import Path
 
-from ..figures.convert import _tokens
+from ..figures.convert import _strip_styling, _tokens
 
 _MARK_RE = re.compile(r'<div align="right"><sub>— (?:Trang [^(]*\()?PDF p\.(\d+)\)? —</sub></div>')
 _ORIGINAL_RE = re.compile(r"> \[!quote\]- [^\n]*\n> !\[[^\n]*\n?")
@@ -56,7 +56,7 @@ def score(pdf_pages: list[str], md_pages: dict[int, str]) -> list[dict]:
         if head:  # không tính là thiếu nếu chỉ có ở dòng header
             rest = "\n".join(ln for ln in text.splitlines() if ln.strip() not in head.splitlines())
             ref -= _tokens(head) - _tokens(rest)
-        out = _tokens(md_pages.get(i, ""))
+        out = _tokens(_strip_styling(md_pages.get(i, "")))  # bỏ màu/kích thước của sơ đồ, bảng
         # Số trang in ("130") có thể đã bị xoá cùng header: không tính là thiếu.
         ref = {t for t in ref if not re.fullmatch(r"\d{1,4}", t) or t in out}
         cov = len(ref & out) / len(ref) if ref else 1.0

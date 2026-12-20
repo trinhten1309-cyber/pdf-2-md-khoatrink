@@ -54,3 +54,21 @@ def test_cv_clone_traces_boxes_and_arrow_and_places_ocr_text():
     svg = cv_clone_svg(img, lines)
     assert svg.count("<path") >= 3 and ">Yes<" in svg and ">IFRS 15<" in svg
     assert 'fill="#fff3a0"' in svg  # dòng OCR kém tin cậy được tô
+
+
+def test_clone_scan_page_finds_box_diagram_and_keeps_headings_out():
+    from pdf2md.figures.cvclone import clone_scan_page
+
+    img = np.full((800, 1200, 3), 255, np.uint8)
+    lines = [{"bbox": (60, 40, 400, 80), "text": "2. Warranties"}]
+    for r in range(3):
+        y = 200 + r * 150
+        cv2.rectangle(img, (60, y), (400, y + 80), (250, 220, 120), -1)
+        cv2.rectangle(img, (500, y), (840, y + 80), (220, 220, 220), -1)
+        lines += [{"bbox": (100, y + 25, 300, y + 55), "text": f"Left {r}"},
+                  {"bbox": (540, y + 25, 760, y + 55), "text": f"Right {r}"}]
+    r = clone_scan_page(img, lines, headings={"2warranties"})
+    assert r is not None and r["region"][1] > 150
+    assert ">Left 0<" in r["html"] and ">Right 2<" in r["html"] and "Warranties" not in r["html"]
+    plain = np.full((800, 1200, 3), 255, np.uint8)
+    assert clone_scan_page(plain, [{"bbox": (60, 200, 800, 230), "text": "Just a paragraph of text"}]) is None

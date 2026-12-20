@@ -41,3 +41,16 @@ def test_unglue_words_only_splits_pairs_seen_elsewhere_and_drops_icon_junk():
                                        "notwithstanding")
     assert unglue_badges("Condition\n\n0\n\nLocation\n\n4\n\nCan you conclude?") == \
         "Condition\n\nLocation\n\nCan you conclude?"
+
+
+def test_snap_to_text_fixes_ocr_glue_but_keeps_correct_lines():
+    from pdf2md.ocrfill import snap_to_text
+
+    lines = [{"text": t} for t in ["Operating", "the price of s50 per year", "(*)Less trade discount instead of cash",
+                                   "IAs12Income Taxes.", "Initial cost of PPE"]]
+    snap_to_text(lines, "#### 1 Operating\n\nthe price of \\$50 per year operations\n\n(\\*) Less trade discount "
+                        "instead of cash discount\n\nfrom applying IAS 12 Income Taxes.\n\nInitial estimate of PPE: "
+                        "the initial cost of a tangible asset")
+    assert [ln["text"] for ln in lines] == ["Operating", "the price of $50 per year",
+                                           "(*) Less trade discount instead of cash", "IAS 12 Income Taxes.",
+                                           "Initial cost of PPE"]

@@ -77,9 +77,13 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         print(f"Bỏ qua vá dòng OCR thiếu: {e}", flush=True)
         return
     rows = []
+    cache: dict[str, list] = {}
     for p in todo:
-        p.text, added = fill_page(p.text, ocr.lines(p.index))
+        lines = ocr.lines(p.index)
+        cache[str(p.index)] = lines
+        p.text, added = fill_page(p.text, [ln for ln in lines if not ln["edge"]])
         rows += [f"{p.index + 1}\t{a}\n" for a in added]
+    (work_dir / "ocr_lines.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     (work_dir / "ocr_filled.tsv").write_text("".join(rows), encoding="utf-8")
     if rows:
         print(f"Vá {len(rows)} dòng OCR bị sót trên {len(todo)} trang ảnh (xem _work/ocr_filled.tsv)", flush=True)
@@ -331,7 +335,7 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
         if f and r and f.page in layouts and f.page not in good and r.kind in LAYOUT_KINDS:
             layout_fig.setdefault(f.page, fid)
     # Sơ đồ vẽ bằng nét vector không có dấu hình trong chữ engine: đặt bản clone vào chỗ chữ của sơ đồ.
-    vector = {p for p, lay in layouts.items() if lay.get("source") == "vector" and p not in layout_fig and p not in good}
+    vector = {p for p, lay in layouts.items() if lay.get("source") in ("vector", "scan") and p not in layout_fig and p not in good}
     vmark = "<!-- pdf2md:layout {} -->"
     if layout_fig or vector:
         raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in set(layout_fig) | vector},

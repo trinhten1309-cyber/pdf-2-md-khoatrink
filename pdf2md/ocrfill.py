@@ -102,13 +102,39 @@ def unglue_words(md: str, pairs: set[tuple[str, str]]) -> str:
     """"Performanceobligation" → "Performance obligation": chỉ tách khi cặp từ có dấu cách xuất hiện ở chỗ khác
     trong tài liệu, nên từ thật (vd "notwithstanding") không bao giờ bị tách."""
 
+    firsts: dict[str, set[str]] = {}
+    for a, b in pairs:
+        firsts.setdefault(a, set()).add(b)
+
+    def seg(low: str, prev: str | None, memo: dict) -> list[str] | None:
+        """Chia `low` thành các từ sao cho mỗi cặp liền nhau (kể cả với `prev`) đã gặp trong tài liệu."""
+        if not low:
+            return []
+        key = (low, prev)
+        if key not in memo:
+            memo[key] = None
+            for i in range(len(low) if prev is not None else len(low) - 2, 1, -1):
+                w = low[:i]
+                if prev is not None and w not in firsts.get(prev, ()):
+                    continue
+                if prev is None and w not in firsts:
+                    continue
+                rest = seg(low[i:], w, memo)
+                if rest is not None:
+                    memo[key] = [w] + rest
+                    break
+        return memo[key]
+
     def fix(m: re.Match) -> str:
         w = m.group(0)
-        low = w.lower()
-        for i in range(len(w) - 2, 1, -1):
-            if (low[:i], low[i:]) in pairs:
-                return w[:i] + " " + w[i:]
-        return w
+        parts = seg(w.lower(), None, {})
+        if not parts or len(parts) < 2:
+            return w
+        out, k = [], 0
+        for p in parts:
+            out.append(w[k:k + len(p)])
+            k += len(p)
+        return " ".join(out)
 
     out = []
     for line in md.split("\n"):
@@ -120,7 +146,7 @@ def unglue_words(md: str, pairs: set[tuple[str, str]]) -> str:
 
 
 class PageOCR:
-    """OCR cả trang PDF bằng RapidOCR; trả dòng theo thứ tự đọc, bỏ dải header/footer."""
+    """OCR cả trang PDF bằng RapidOCR; trả dòng theo thứ tự đọc, dòng trong dải header/footer có "edge": True."""
 
     def __init__(self, pdf, dpi: int = 200, band: tuple[float, float] = (0.08, 0.95)):
         import pypdfium2 as pdfium
@@ -131,20 +157,64 @@ class PageOCR:
         self.scale = dpi / 72
         self.band = band
 
-    def lines(self, index: int) -> list[dict]:
+    def image(self, index: int):
         import numpy as np
 
-        img = np.array(self.doc[index].render(scale=self.scale).to_pil().convert("RGB"))
+        return np.array(self.doc[index].render(scale=self.scale).to_pil().convert("RGB"))
+
+    def lines(self, index: int, img=None) -> list[dict]:
+        img = self.image(index) if img is None else img
         h = img.shape[0]
         res, _ = self.ocr(img)
         out = []
         for box, text, score in res or []:
             ys = [p[1] for p in box]
             xs = [p[0] for p in box]
-            if not (self.band[0] * h <= min(ys) and max(ys) <= self.band[1] * h):
-                continue
-            out.append({"text": text, "score": float(score), "y": min(ys), "x": min(xs),
-                        "h": max(ys) - min(ys)})
+            edge = not (self.band[0] * h <= min(ys) and max(ys) <= self.band[1] * h)
+            out.append({"text": text, "score": float(score), "edge": edge, "y": min(ys), "x": min(xs),
+                        "h": max(ys) - min(ys), "bbox": (min(xs), min(ys), max(xs), max(ys))})
         # thứ tự đọc: theo hàng (gom các dòng cao gần bằng nhau), rồi trái → phải
         out.sort(key=lambda r: (round(r["y"] / max(r["h"], 1)), r["x"]))
         return out
+
+
+def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
+    """Thay chữ từng dòng RapidOCR (vị trí đúng, chữ hay dính/sai: "IAs12Income", "s50") bằng đoạn giống nhất
+    trong chữ MinerU của trang (chữ tốt hơn) khi đủ giống. Sửa tại chỗ."""
+    from difflib import SequenceMatcher
+
+    text = re.sub(r"<!--.*?-->|<[^>]+>", " ", text)
+    text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!$|])", r"\1", text)  # bỏ dấu thoát Markdown: \$50 → $50
+    words = re.sub(r"(?m)^#+\s|==", " ", text).split()
+    norms = [_norm(w) for w in words]
+    edge = re.compile(r"^[(\[\"']+|[.,;:!?)\]\"']+$")
+    known = {edge.sub("", w) for w in words}
+    for ln in lines:
+        target = _norm(ln["text"])
+        if len(target) < 4:
+            continue
+        toks = [edge.sub("", t) for t in ln["text"].split()]
+        if len(toks) >= 2 and all(t in known for t in toks if t):
+            continue  # mọi từ (đúng hoa/thường) đã có trong chữ trang: dòng RapidOCR đã đúng
+        need = min_ratio if len(target) >= 15 else 0.9  # nhãn ngắn: "Operating" không được thành "operations"
+        best = (need, -1.0, None)
+        n_guess = max(1, len(ln["text"].split()))
+        for i in range(len(words)):
+            j = i if norms[i] else i + 1  # cho phép mở đầu bằng dấu ("(*) Less …")
+            if j >= len(words) or not norms[j] or not target.startswith(norms[j][:2]):
+                continue
+            for n in range(max(1, n_guess - 2), n_guess + 6):
+                cand = "".join(norms[i:i + n])
+                if len(cand) > len(target) * 1.4:
+                    break
+                if abs(len(cand) - len(target)) > max(2, 0.1 * len(target)):
+                    continue  # không thay cả dòng bằng đoạn ngắn/dài hẳn ("Initial cost of PPE" → "initial cost of")
+                r = SequenceMatcher(None, target, cand, autojunk=False).ratio()
+                if r < best[0]:
+                    continue
+                raw = " ".join(words[i:i + n])
+                tie = SequenceMatcher(None, ln["text"], raw, autojunk=False).ratio()
+                if (r, tie) > best[:2]:
+                    best = (r, tie, raw)
+        if best[2]:
+            ln["text"] = best[2]

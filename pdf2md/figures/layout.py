@@ -664,6 +664,68 @@ def page_bodies(raw: str) -> dict[int, str]:
     return {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
 
 
+def scan_layouts(cfg: dict, output_dir: Path, work_dir: Path, done: dict[int, dict]) -> set[int]:
+    """Trang ảnh (scan): dò sơ đồ trên ảnh và clone thành SVG (OpenCV + chữ OCR, xem cvclone.py).
+    Dùng lại dòng OCR của bước vá dòng (`_work/ocr_lines.json`); chữ được thay bằng chữ MinerU cùng vị trí.
+    Trả tập trang ảnh (các trang này không qua clone vector)."""
+    from ..ocrfill import PageOCR, bigrams, snap_to_text, unglue_words
+    from .cvclone import clone_scan_page
+    from .slides import render_page_image
+
+    listed = work_dir / "ocr_pages.json"
+    pages = set(json.loads(listed.read_text(encoding="utf-8"))) if listed.exists() else set()
+    lcfg = cfg.get("layout", {})
+    if not pages or not lcfg.get("scan", True):
+        return pages
+    raw_path = work_dir / "book_raw.md"
+    raw = raw_path.read_text(encoding="utf-8") if raw_path.exists() else ""
+    bodies = page_bodies(raw)
+    cache_path = work_dir / "ocr_lines.json"
+    cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+    src = work_dir / "scan_clean.pdf"
+    src = src if src.exists() else Path(cfg["input_pdf"])
+    todo = sorted(p for p in pages if (p not in done or lcfg.get("redo")) and "<table" not in bodies.get(p, "<table"))
+    if not todo:
+        return pages
+    try:
+        ocr = PageOCR(src, int(cfg.get("ocr_fill", {}).get("dpi", 200)))
+    except Exception as e:  # noqa: BLE001
+        print(f"Bỏ qua clone sơ đồ trang ảnh: {e}", flush=True)
+        return pages
+    pairs = bigrams(raw)
+    ldir = layout_dir(work_dir)
+    ldir.mkdir(parents=True, exist_ok=True)
+    ok = 0
+    for idx in todo:
+        try:
+            img = ocr.image(idx)
+            lines = cache.get(str(idx)) or ocr.lines(idx, img)
+            for ln in lines:
+                ln["text"] = unglue_words(ln["text"], pairs)
+            snap_to_text(lines, bodies.get(idx, ""))
+            heads = {re.sub(r"[^a-z0-9]", "", h.lower()) for h in re.findall(r"(?m)^#+\s*(.+)$", bodies.get(idx, ""))}
+            r = clone_scan_page(img, lines, int(lcfg.get("scan_min_boxes", 3)), heads)
+        except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
+            r, err = None, repr(exc)
+        else:
+            err = None
+        if r is None:
+            if err:
+                print(f"Trang {idx + 1}: lỗi clone sơ đồ ảnh {err}", flush=True)
+            continue
+        rec = {"status": "converted", "html": r["html"], "kind": "svg", "info": f"vùng {r['region']}",
+               "reasons": [], "source": "scan"}
+        rel = f"assets/slide_p{idx + 1:04d}.jpg"
+        if not (output_dir / rel).exists():
+            render_page_image(src, idx, output_dir / rel, float(lcfg.get("scale", 1.5)))
+        rec["image"] = rel
+        (ldir / f"{idx}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        done[idx] = rec
+        ok += 1
+    print(f"Sơ đồ trên trang ảnh: clone {ok}/{len(todo)} trang", flush=True)
+    return pages
+
+
 def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Path) -> dict[int, dict]:
     """Chạy clone bố cục (CPU) cho mọi trang có sơ đồ/bảng/biểu đồ; lưu `_work/layout/<trang từ 0>.json`."""
     from .slides import SLIDE_KINDS, render_page_image, slide_pages
@@ -673,6 +735,7 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
     done = load_layouts(work_dir)
     if not lcfg.get("enabled", True) or not cfg.get("input_pdf"):
         return done
+    scanned = scan_layouts(cfg, output_dir, work_dir, done)
     try:
         import pdfplumber
         import pymupdf
@@ -680,7 +743,7 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         print("Bỏ qua clone bố cục: thiếu pymupdf/pdfplumber (pip install pymupdf pdfplumber)", flush=True)
         return done
     kinds = set(cfg.get("slides", {}).get("kinds") or SLIDE_KINDS)
-    pages = slide_pages(figures, results, kinds)
+    pages = [p for p in slide_pages(figures, results, kinds) if p not in scanned]
     page_kinds: dict[int, set[str]] = {}
     for f in figures:
         r = results.get(f.id)
@@ -701,7 +764,7 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         if vfile.exists() and not lcfg.get("redo"):
             vector = set(json.loads(vfile.read_text(encoding="utf-8")))
         else:
-            vector = set(vector_diagram_pages(doc, pl, bodies, set(pages) | set(page_kinds),
+            vector = set(vector_diagram_pages(doc, pl, bodies, set(pages) | set(page_kinds) | scanned,
                                               int(lcfg.get("vector_min_rows", 2))))
             vfile.write_text(json.dumps(sorted(vector)), encoding="utf-8")
         print(f"Sơ đồ vector không qua bước hình: {len(vector)} trang", flush=True)

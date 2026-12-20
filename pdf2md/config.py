@@ -14,6 +14,13 @@ DEFAULTS: dict[str, Any] = {
     "gpus": "auto",                     # auto | 0 | 1 | 2 ... (số GPU chạy song song)
     "time_budget_hours": None,          # vd 11 trên Kaggle (phiên tối đa ~12 giờ)
     "engine_options": {},               # tuỳ chọn riêng của engine (xem pdf2md/engines/*.py)
+    "scan_prep": {                      # làm sạch trang ảnh (scan) trước OCR → _work/scan_clean.pdf
+        "enabled": True,
+        "dpi": 300,
+        "deskew": True,
+        "denoise": True,
+        "contrast": True,
+    },
     "figures": {
         "enabled": True,
         "vlm": "Qwen/Qwen3-VL-8B-Instruct",

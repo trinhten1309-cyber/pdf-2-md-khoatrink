@@ -59,7 +59,19 @@ def step_ocr(cfg: dict, pages: list[int] | None = None) -> list[dict]:
     work.mkdir(parents=True, exist_ok=True)
     (work / "ocr_pages.json").write_text(json.dumps(ocr_pages), encoding="utf-8")  # trang không có lớp chữ
     print(f"Engine {engine.name}: {decision.total_pages} trang → {len(batches)} batch", flush=True)
-    runs = run_batches(engine, src, batches, work, decision.force_ocr, cfg.get("gpus", "auto"),
+    ocr_src = src
+    prep = cfg.get("scan_prep", {})
+    if ocr_pages and prep.get("enabled", True):
+        clean = work / "scan_clean.pdf"
+        if not clean.exists() or clean.stat().st_mtime < src.stat().st_mtime:
+            from .scanprep import prepare_scan_pdf
+            t = time.time()
+            info = prepare_scan_pdf(src, ocr_pages, clean, int(prep.get("dpi", 300)), prep.get("deskew", True),
+                                    prep.get("denoise", True), prep.get("contrast", True))
+            print(f"Làm sạch {info['pages']} trang ảnh trong {time.time() - t:.0f}s; xoay thẳng: "
+                  f"{info['rotated'] or 'không trang nào lệch'}", flush=True)
+        ocr_src = clean
+    runs = run_batches(engine, ocr_src, batches, work, decision.force_ocr, cfg.get("gpus", "auto"),
                        deadline(cfg))
     (work / "batch_runs.json").write_text(json.dumps(runs, ensure_ascii=False, indent=1), encoding="utf-8")
     deferred = [r for r in runs if r["status"] == "deferred"]

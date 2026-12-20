@@ -31,6 +31,9 @@ How to write each element:
   ...</td></tr><tr><td>Site preparation ...</td></tr>...</table>
   Use <b> for bold and <br> for line breaks inside cells; no style, class, colour or width attributes.
   Never leave a box's neighbour cell empty because you forgot a colspan.
+- Journal entries written in a box (Dr … / Cr …) → under the box's title, one line per Dr/Cr line, in the
+  same order, e.g. "#### Revaluation gain" then "- Dr PPE" / "- Cr Other Comprehensive Income *(Revaluation
+  surplus)*". Do not centre anything.
 - Annotation bubbles / side notes that point at a word or a paragraph → put the note in italics in brackets
   right after the word or paragraph it points to, e.g.
   "**Required:** **Discuss** *(Refer to ACCA)* the **ethical** *(Sub-requirement 1)* and

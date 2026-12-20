@@ -64,3 +64,4 @@ Các đợt sau soát trên bản mới (sau figures5).
 | 161 | Ảnh cắt thiếu, bịa "Components"/"Includes" | Chép cả trang, không thêm nhãn |
 | 162 | Công thức thành "= = =" | 1 thanh xám = "−", 2 thanh = "=" |
 | 163 | "Requirement of revaluation" chỉ còn số 1, 2, 3 | Số đi kèm chữ của nó |
+| 165 | Bút toán Dr/Cr bị căn giữa trong ô Mermaid | Mỗi dòng Dr/Cr một dòng, căn trái, dưới tiêu đề ô |

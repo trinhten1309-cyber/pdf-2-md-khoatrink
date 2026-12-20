@@ -336,27 +336,53 @@ def _path_d(items) -> str:
         if k in ("l", "c"):
             p, q = it[1], it[-1]
             if cur is None or abs(cur.x - p.x) > .01 or abs(cur.y - p.y) > .01:
-                d.append(f"M{p.x:.1f} {p.y:.1f}")
+                d.append(f"M{p.x:.0f} {p.y:.0f}")
             if k == "l":
-                d.append(f"L{q.x:.1f} {q.y:.1f}")
+                d.append(f"L{q.x:.0f} {q.y:.0f}")
             else:
                 c1, c2 = it[2], it[3]
-                d.append(f"C{c1.x:.1f} {c1.y:.1f} {c2.x:.1f} {c2.y:.1f} {q.x:.1f} {q.y:.1f}")
+                d.append(f"C{c1.x:.0f} {c1.y:.0f} {c2.x:.0f} {c2.y:.0f} {q.x:.0f} {q.y:.0f}")
             cur = q
         elif k == "re":
             r = it[1]
-            d.append(f"M{r.x0:.1f} {r.y0:.1f}H{r.x1:.1f}V{r.y1:.1f}H{r.x0:.1f}Z")
+            d.append(f"M{r.x0:.0f} {r.y0:.0f}H{r.x1:.0f}V{r.y1:.0f}H{r.x0:.0f}Z")
             cur = None
         elif k == "qu":
             q = it[1]
-            d.append(f"M{q.ul.x:.1f} {q.ul.y:.1f}L{q.ur.x:.1f} {q.ur.y:.1f}L{q.lr.x:.1f} {q.lr.y:.1f}"
-                     f"L{q.ll.x:.1f} {q.ll.y:.1f}Z")
+            d.append(f"M{q.ul.x:.0f} {q.ul.y:.0f}L{q.ur.x:.0f} {q.ur.y:.0f}L{q.lr.x:.0f} {q.lr.y:.0f}"
+                     f"L{q.ll.x:.0f} {q.ll.y:.0f}Z")
             cur = None
     return "".join(d)
 
 
+def _rotated_lines(pg, x_max: float) -> list[dict]:
+    """Dòng chữ in xoay (vd. nhãn dọc "Initial cost of PPE"): lấy cả dòng từ PyMuPDF để đọc đúng chiều."""
+    import math
+
+    import pymupdf as fitz
+    out = []
+    for b in pg.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            dx, dy = ln["dir"]
+            if abs(dx) > 0.5:
+                continue
+            r = fitz.Rect(ln["bbox"])
+            text = "".join(sp["text"] for sp in ln["spans"]).strip()
+            if not text or r.x0 >= x_max or r.y1 < HEADER_Y:
+                continue
+            ox, oy = ln["spans"][0]["origin"]
+            out.append({"rect": r, "text": text, "x": ox, "y": oy, "angle": math.degrees(math.atan2(dy, dx)),
+                        "size": ln["spans"][0]["size"],
+                        "bold": any(sp["flags"] & 16 or "bold" in sp["font"].lower() for sp in ln["spans"])})
+    return out
+
+
 def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
-    words = [w for w in ppg.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"])
+    # Ký tự in xoay (ma trận không nằm ngang) bỏ ở đây — đã lấy cả dòng từ PyMuPDF. Không dựa vào cờ
+    # `upright` của pdfplumber: với PDF này nó vẫn là True cho chữ xoay 90° (sai số -4e-08 trong ma trận).
+    src = ppg.filter(lambda o: o.get("object_type") != "char" or abs((o.get("matrix") or (1, 0))[0])
+                     >= abs((o.get("matrix") or (1, 0))[1]))
+    words = [w for w in src.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"])
              if w["x0"] < x_max and w["top"] >= HEADER_Y]
     lines: list[dict] = []
     for w in sorted(words, key=lambda w: (round(w["top"]), w["x0"])):
@@ -411,6 +437,9 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
     for dr in drawings[1:]:
         region |= dr["rect"]
     known = _known(known_text)
+    rotated = [r for r in _rotated_lines(pg, x_max)
+               if (r["rect"].intersects(region + (-6, -6, 6, 6)) or _known(r["text"]) not in known)
+               and not any(r["rect"].intersects(x) for x in bars)]
     blocks = []
     for b in _text_blocks(ppg, x_max):
         br = fitz.Rect(min(l["x0"] for l in b), b[0]["top"], max(l["x1"] for l in b), b[-1]["bottom"])
@@ -424,6 +453,8 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
         return res
     for br, _ in blocks:
         region |= br
+    for r in rotated:
+        region |= r["rect"]
     shapes = []
     for dr in drawings:
         if not dr["rect"].intersects(region):
@@ -434,10 +465,10 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
         fill = _gray(dr["fill"]) if dr.get("fill") else "none"
         stroke = _gray(dr["color"], light=False) if dr.get("color") else "none"
         dash = ' stroke-dasharray="3 2"' if dr.get("dashes") not in (None, "", "[] 0", "[] 0.0") else ""
-        shapes.append(f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{dr.get("width") or 0.8:.1f}"'
-                      f'{dash}/>')
-    texts = []
-    for _, b in blocks:
+        sw = f' stroke="{stroke}" stroke-width="{dr.get("width") or 0.8:.1f}"{dash}' if stroke != "none" else ""
+        shapes.append(f'<path d="{d}" fill="{fill}"{sw}/>')
+    texts = []  # (thứ tự đọc, svg): trên xuống, trái sang phải — AI đọc chữ theo thứ tự này
+    for br, b in blocks:
         g = []
         for ln in b:
             parts = []
@@ -445,9 +476,15 @@ def svg_clone_page(pg, ppg, known_text: str = "") -> dict:
                 t = html.escape(w["text"])
                 parts.append(f'<tspan font-weight="bold">{t}</tspan>' if "bold" in w["fontname"].lower() else t)
             line = " ".join(parts).replace('</tspan> <tspan font-weight="bold">', " ")
-            g.append(f'<text x="{ln["x0"]:.1f}" y="{ln["bottom"] - 0.2 * ln["size"]:.1f}" '
+            g.append(f'<text x="{ln["x0"]:.0f}" y="{ln["bottom"] - 0.2 * ln["size"]:.0f}" '
                      f'font-size="{ln["size"]:.1f}">{line}</text>')
-        texts.append("<g>" + "".join(g) + "</g>")
+        texts.append(((round(br.y0 / 8), br.x0), "<g>" + "".join(g) + "</g>"))
+    for r in rotated:
+        bold = ' font-weight="bold"' if r["bold"] else ""
+        texts.append(((round(r["rect"].y0 / 8), r["rect"].x0),
+                      f'<text x="{r["x"]:.1f}" y="{r["y"]:.1f}" font-size="{r["size"]:.1f}"{bold} '
+                      f'transform="rotate({r["angle"]:.0f} {r["x"]:.1f} {r["y"]:.1f})">{html.escape(r["text"])}</text>'))
+    texts = [t for _, t in sorted(texts, key=lambda t: t[0])]
     pad = 4
     vb = f"{region.x0 - pad:.0f} {region.y0 - pad:.0f} {region.width + 2 * pad:.0f} {region.height + 2 * pad:.0f}"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" width="100%" style="background:#fff;'
@@ -484,6 +521,7 @@ def page_bodies(raw: str) -> dict[int, str]:
 def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Path) -> dict[int, dict]:
     """Chạy clone bố cục (CPU) cho mọi trang có sơ đồ/bảng/biểu đồ; lưu `_work/layout/<trang từ 0>.json`."""
     from .slides import SLIDE_KINDS, render_page_image, slide_pages
+    from .types import TABLE
 
     lcfg = cfg.get("layout", {})
     done = load_layouts(work_dir)
@@ -497,6 +535,11 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         return done
     kinds = set(cfg.get("slides", {}).get("kinds") or SLIDE_KINDS)
     pages = slide_pages(figures, results, kinds)
+    page_kinds: dict[int, set[str]] = {}
+    for f in figures:
+        r = results.get(f.id)
+        if r is not None and r.kind in kinds:
+            page_kinds.setdefault(f.page, set()).add(r.kind)
     only = lcfg.get("only_pages")
     if only:
         pages = [p for p in pages if p + 1 in set(only)]
@@ -510,14 +553,20 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
     ok = 0
     for idx in todo:
         known = re.sub(r"<!-- pdf2md:figure \S+ -->", " ", bodies.get(idx, ""))
+        # Sơ đồ: SVG trước (đúng tỉ lệ slide). Trang chỉ có bảng số liệu: bảng HTML trước (giữ hàng/cột).
+        order = ["table", "svg"] if (page_kinds.get(idx) == {TABLE} or lcfg.get("prefer") == "table") else ["svg", "table"]
+        if not lcfg.get("svg", True):
+            order = ["table"]
         try:
-            r = clone_page(doc[idx], pl.pages[idx], known)
-            r["kind"] = "table"
-            if not r["accepted"] and lcfg.get("svg", True):
-                why = r["reasons"]
-                r = svg_clone_page(doc[idx], pl.pages[idx], known)
-                r["kind"] = "svg"
+            why: list[str] = []
+            for kind in order:
+                fn = svg_clone_page if kind == "svg" else clone_page
+                r = fn(doc[idx], pl.pages[idx], known)
+                r["kind"] = kind
                 r["reasons"] = why + r["reasons"]
+                if r["accepted"]:
+                    break
+                why = r["reasons"]
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
             r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"], "kind": None}
         pl.pages[idx].flush_cache()

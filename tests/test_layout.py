@@ -75,3 +75,43 @@ def test_page_bodies_split_by_page_marker():
 
     raw = "head<!-- pdf2md:page 0 -->\nA\n<!-- pdf2md:page 1 -->\nB <!-- pdf2md:figure f -->\n"
     assert page_bodies(raw) == {0: "\nA\n", 1: "\nB <!-- pdf2md:figure f -->\n"}
+
+
+def test_svg_clone_keeps_text_and_reads_rotated_label_once(tmp_path):
+    import pdfplumber
+    import pymupdf
+
+    from pdf2md.figures.layout import svg_clone_page
+
+    pdf = tmp_path / "p.pdf"
+    make_pdf(pdf)
+    from reportlab.pdfgen import canvas  # thêm nhãn dọc kiểu "Subsequent measurement" (đọc từ dưới lên)
+
+    W, H = 453.48, 306.12
+    pdf2 = tmp_path / "rot.pdf"
+    c = canvas.Canvas(str(pdf2), pagesize=(W, H))
+    for x0, top, x1, bottom in ((40, 130, 120, 170), (40, 180, 120, 220), (150, 130, 260, 220)):
+        c.setFillColorRGB(0.9, 0.9, 0.9)
+        c.rect(x0, H - bottom, x1 - x0, bottom - top, fill=1, stroke=1)
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Helvetica", 7)
+    c.drawString(45, H - 150, "Cost model")
+    c.drawString(45, H - 200, "Fair value model")
+    c.drawString(155, H - 170, "No depreciation charged")
+    c.saveState()
+    c.translate(30, H - 215)
+    c.rotate(90)
+    c.setFont("Helvetica-Bold", 7)
+    c.drawString(0, 0, "Subsequent measurement")
+    c.restoreState()
+    c.showPage()
+    c.save()
+
+    r = svg_clone_page(pymupdf.open(pdf2)[0], pdfplumber.open(pdf2).pages[0], "")
+    assert r["accepted"], r["reasons"]
+    svg = r["html"]
+    assert svg.startswith("<svg") and "\n\n" not in svg  # HTML trong Markdown không được có dòng trống
+    for t in ("Cost model", "Fair value model", "No depreciation charged"):
+        assert t in svg
+    assert svg.count("Subsequent measurement") == 1 and 'transform="rotate(-90' in svg
+    assert svg.index("Subsequent measurement") < svg.index("Fair value model")  # thứ tự đọc: nhãn trước hàng

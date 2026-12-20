@@ -703,6 +703,7 @@ def scan_layouts(cfg: dict, output_dir: Path, work_dir: Path, done: dict[int, di
             for ln in lines:
                 ln["text"] = unglue_words(ln["text"], pairs)
             snap_to_text(lines, bodies.get(idx, ""))
+            lines = lines + ocr.badge_digits(img, lines)
             heads = {re.sub(r"[^a-z0-9]", "", h.lower()) for h in re.findall(r"(?m)^#+\s*(.+)$", bodies.get(idx, ""))}
             r = clone_scan_page(img, lines, int(lcfg.get("scan_min_boxes", 3)), heads)
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách

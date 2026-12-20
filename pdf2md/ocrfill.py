@@ -178,6 +178,41 @@ class PageOCR:
         return out
 
 
+    def badge_digits(self, img, lines: list[dict], top: float = 0.12) -> list[dict]:
+        """Số đứng một mình (trong huy hiệu tròn/lục giác) mà bước dò chữ bỏ qua: tìm cụm điểm mực nhỏ ngoài
+        các dòng đã có, nhận dạng riêng từng cụm, chỉ giữ kết quả là số 1–2 chữ số."""
+        import cv2
+        import numpy as np
+
+        h = img.shape[0]
+        gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+        ink = ((gray < 150) | ((hsv[..., 1] > 90) & (hsv[..., 2] < 200))).astype(np.uint8)
+        for ln in lines:
+            x0, y0, x1, y1 = (int(v) for v in ln["bbox"])
+            ink[max(0, y0 - 3):y1 + 3, max(0, x0 - 3):x1 + 3] = 0
+        n, _, st, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+        boxes, crops = [], []
+        for i in range(1, n):
+            x, y, w, bh, a = (int(v) for v in st[i])
+            if not (12 <= bh <= 40 and 3 <= w <= 0.9 * bh and a >= 15 and y > top * h):
+                continue
+            c = img[max(0, y - 6):y + bh + 6, max(0, x - 6):x + w + 6]
+            c = cv2.resize(c, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+            crops.append(np.ascontiguousarray(cv2.copyMakeBorder(c, 0, 0, 24, 24, cv2.BORDER_REPLICATE)))
+            boxes.append((x, y, x + w, y + bh))
+        if not crops:
+            return []
+        rec = self.ocr.text_recognizer(crops)[0]
+        out = []
+        for b, (text, score) in zip(boxes, rec):
+            text = text.strip()
+            if re.fullmatch(r"\d{1,2}", text) and float(score) >= 0.2:
+                out.append({"text": text, "score": float(score), "edge": False, "badge": True,
+                            "y": b[1], "x": b[0], "h": b[3] - b[1], "bbox": b})
+        return out
+
+
 def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
     """Thay chữ từng dòng RapidOCR (vị trí đúng, chữ hay dính/sai: "IAs12Income", "s50") bằng đoạn giống nhất
     trong chữ MinerU của trang (chữ tốt hơn) khi đủ giống. Sửa tại chỗ."""

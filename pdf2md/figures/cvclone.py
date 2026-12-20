@@ -110,6 +110,10 @@ def cv_clone_svg(img, lines: list[dict], hide: list | None = None) -> str:
                          f'lengthAdjust="spacingAndGlyphs" transform="rotate(-90 {bx:.0f} {by:.0f})">'
                          f'{_esc(ln["text"])}</text>')
             continue
+        if len(ln["text"]) <= 2:  # số trong huy hiệu: đủ cao, không kéo giãn
+            texts.append(f'<text x="{(x0 + x1) / 2:.0f}" y="{y1 - 0.05 * hh:.0f}" font-size="{1.05 * hh:.1f}"{attrs} '
+                         f'text-anchor="middle">{_esc(ln["text"])}</text>')
+            continue
         fs = min(max(ww / (0.52 * max(len(ln["text"]), 1)), 0.55 * hh), 0.85 * hh)
         texts.append(f'<text x="{x0:.0f}" y="{y1 - 0.24 * hh:.0f}" font-size="{fs:.1f}"{attrs} '
                      f'textLength="{ww:.0f}" lengthAdjust="spacingAndGlyphs">{_esc(ln["text"])}</text>')

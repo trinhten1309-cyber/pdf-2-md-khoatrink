@@ -75,9 +75,9 @@ def prepare_scan_pdf(src: str | Path, ocr_pages: list[int], out: str | Path, dpi
         angles[i] = round(angle, 1)
         buf = io.BytesIO()
         Image.fromarray(img).save(buf, "PDF", resolution=dpi)  # cùng kích thước trang (px / dpi × 72 điểm)
-        one = PdfReader(io.BytesIO(buf.getvalue())).pages[0]
-        one.scale_to(w_pt, h_pt)
-        writer.add_page(one)
+        added = writer.add_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
+        if abs(float(added.mediabox.width) - w_pt) > 0.5 or abs(float(added.mediabox.height) - h_pt) > 0.5:
+            added.scale_to(w_pt, h_pt)  # pypdf 7: chỉ co được trang đã gắn vào writer
     doc.close()
     with open(out, "wb") as f:
         writer.write(f)

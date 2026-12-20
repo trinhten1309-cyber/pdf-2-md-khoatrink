@@ -128,3 +128,72 @@ def test_strip_cloned_text_removes_lines_already_in_the_diagram():
     out = strip_cloned_text(body, svg)
     assert "Accounting knowledge" not in out and "Insufficient time" not in out
     assert "#### 3.2.2 Professional competence" in out and "An intro sentence" in out and "fig_p016_01" in out
+
+
+def _boxes_pdf(path, boxes, extra=None):
+    from reportlab.pdfgen import canvas
+
+    W, H = 453.48, 306.12
+    c = canvas.Canvas(str(path), pagesize=(W, H))
+    for x0, top, x1, bottom, text in boxes:
+        c.setFillColorRGB(0.9, 0.9, 0.9)
+        c.rect(x0, H - bottom, x1 - x0, bottom - top, fill=1, stroke=1)
+        c.setFillColorRGB(0, 0, 0)
+        c.setFont("Helvetica", 7)
+        c.drawString(x0 + 4, H - top - 10, text)
+    if extra:
+        extra(c, H)
+    c.showPage()
+    c.save()
+
+
+def test_side_by_side_rows_tells_diagrams_from_box_lists(tmp_path):
+    import pdfplumber
+    import pymupdf
+
+    from pdf2md.figures.layout import side_by_side_rows
+
+    pairs, lst = tmp_path / "pairs.pdf", tmp_path / "list.pdf"
+    _boxes_pdf(pairs, [(20, 110, 120, 130, "Investment property"), (160, 110, 260, 130, "Inventories"),
+                       (20, 160, 120, 180, "Owner-occupied"), (160, 160, 260, 180, "Investment property")])
+    _boxes_pdf(lst, [(20, 110, 260, 130, "Specific individual costs"), (20, 150, 260, 170, "Not appropriate"),
+                     (20, 190, 260, 210, "When costs are increasing")])
+    rows, n = side_by_side_rows(pymupdf.open(pairs)[0], pdfplumber.open(pairs).pages[0])
+    assert rows == 2 and n >= 3
+    assert side_by_side_rows(pymupdf.open(lst)[0], pdfplumber.open(lst).pages[0])[0] == 0
+
+
+def test_svg_clone_keeps_box_labels_that_match_headings(tmp_path):
+    import pdfplumber
+    import pymupdf
+
+    from pdf2md.figures.layout import svg_clone_page
+
+    def section_bar(c, H):  # "1.2 ▸ Scope": số mục và tên mục là hai khối chữ cùng hàng
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(20, H - 100, "1.2")
+        c.drawString(60, H - 100, "Scope")
+
+    pdf = tmp_path / "p.pdf"
+    _boxes_pdf(pdf, [(20, 110, 120, 130, "Investment property"), (160, 110, 260, 130, "Inventories"),
+                     (20, 160, 120, 180, "Control"), (160, 160, 260, 180, "Derecognised")], section_bar)
+    known = "## 2. IAS 40 – Investment property\n\n#### 1.2 Scope\n\n#### 5.4 Control\n"
+    r = svg_clone_page(pymupdf.open(pdf)[0], pdfplumber.open(pdf).pages[0], known)
+    assert r["accepted"], r["reasons"]
+    svg = r["html"]
+    assert "Investment property" in svg and ">Control<" in svg  # nhãn ô trùng (đuôi) tên mục vẫn là chữ sơ đồ
+    assert "Scope" not in svg  # tên mục cạnh ô số của nó đã là tiêu đề Markdown
+
+
+def test_strip_cloned_text_places_vector_clone_and_handles_badge_headings():
+    from pdf2md.merge import strip_cloned_text
+
+    svg = ('<svg><g><text>1</text></g><g><text>Operating</text></g><g><text>Comprises all income</text></g>'
+           '<g><text>a choice of operating category or financing category</text></g></svg>')
+    body = "\n".join(["#### 3 Financing category", "", "Income and expenses must be classified:", "",
+                      "##### 1 7 Operating", "", "Comprises all income", ""])
+    out = strip_cloned_text(body, svg, "<!-- here -->")
+    assert "1 7 Operating" not in out and "Comprises all income" not in out
+    assert "#### 3 Financing category" in out  # chỉ là một phần câu trong sơ đồ, không phải ô riêng
+    assert out.index("classified:") < out.index("<!-- here -->")
+    assert strip_cloned_text("Nothing here\n", svg, "<!-- here -->").rstrip().endswith("<!-- here -->")

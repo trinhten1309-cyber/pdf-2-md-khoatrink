@@ -112,3 +112,30 @@ Quét tự động cả sách trước khi soát:
 Còn mở: sơ đồ mà bước hình không nhận ra (p141, p149, p44, p297…). Quét vector: 266 trang có ≥3 khung chữ mà
 chưa clone và MinerU không ra bảng; 123 trang trong đó có mũi tên/đường nối. Chưa clone vì lẫn trang chỉ là
 hộp chú thích (p77, p415) — cần chọn tiêu chí.
+
+## Sơ đồ vector bước hình bỏ sót (bản v5)
+
+MinerU chỉ cắt thành hình những sơ đồ có ảnh; sơ đồ vẽ toàn bằng nét vector thì bị trải thành đoạn văn nên
+không qua bước phân loại/clone. Người dùng xem 5 trang mẫu (p141, p181, p869 vỡ; p258, p77 chỉ là khung chữ)
+và chọn clone SVG.
+
+- **Tiêu chí** (`layout.side_by_side_rows`): ≥2 hàng có khối chữ đặt cạnh nhau (chồng ≥50% chiều cao, cách
+  >8pt) + ≥3 nét vẽ, trang chưa là ứng viên và MinerU không ra bảng. Danh sách ô số xếp dọc (p258) và một hàng
+  biểu tượng (p77) không tính. Tiêu chí cũ "mũi tên/đường nối" (123 trang) lẫn nhiều trang chỉ là khung.
+  Kết quả: 101 trang; soát ảnh thu nhỏ cả 101 trang: đều là bố cục nhiều cột/sơ đồ thật. Nhận 99 (p876,
+  p1326 chữ nằm trong ảnh). Kết quả dò lưu ở `_work/layout/vector_pages.txt`.
+- **Chèn vào trang**: trang không có dấu hình → SVG đặt vào chỗ dòng đầu tiên bị bỏ vì trùng chữ sơ đồ.
+- **Lỗi cũ lộ ra khi soát** — bỏ khối chữ trùng *đuôi* một tiêu đề làm mất nhãn ô trên 16 trang đã clone
+  (p181 "Investment property" trùng đuôi "2. IAS 40 – Investment property"; p869 "Operating"; p211, p491,
+  p500, p617, p856…). Nay: so nguyên văn; dạng bỏ số mục chỉ tính khi bên trái cùng hàng có ô ghi đúng số đó
+  ("1.2 ▸ Scope"), ô số xếp thành cột là danh sách chứ không phải số mục (p869).
+- **Tiêu đề ô không số** ("What are the requirements of IAS 28?", "KEY POINT", "Accounting treatment") giữ
+  trong SVG, bỏ bản Markdown — trước đó tiêu đề đứng sau sơ đồ, tách khỏi nội dung ô (p1058). "Example …"
+  vẫn là tiêu đề Markdown (mục lục Obsidian). Tiêu đề có số/dài chỉ bỏ khi trùng nguyên một ô
+  (p872 "3 Financing category" không bị bỏ vì câu "…or financing category").
+- **Thứ tự đọc trong SVG** theo hàng thị giác (`_reading_order`): lời giải thích 2 dòng không còn đứng trước
+  nhãn của nó (p869).
+
+Kiểm chéo bản v5: 311 SVG + 1 bảng; 0 trang SVG còn chữ MinerU trùng; mọi từ ≥5 chữ cái của PDF trên trang SVG
+đều có trong Markdown; tiêu đề có số chỉ mất bản lặp đầu trang (p467, p706, p872) hoặc tiêu đề rác
+("1 7 Operating"). Chưa bắt: p44 (1 hàng cạnh nhau), 69 trang MinerU ra bảng (giữ bảng Markdown).

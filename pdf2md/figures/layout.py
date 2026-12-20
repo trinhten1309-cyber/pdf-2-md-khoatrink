@@ -419,6 +419,23 @@ def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
     return blocks
 
 
+def _reading_order(items: list) -> list:
+    """Xếp (rect, …) theo thứ tự đọc: theo hàng (khối có tâm nằm trong khoảng dọc của khối mở hàng thì cùng
+    hàng), trong hàng từ trái sang phải. Nhãn ô và lời giải thích 2 dòng bên cạnh (p869 "1 Operating" ↔
+    "Comprises all…") bắt đầu lệch nhau vài điểm nên xếp theo toạ độ đỉnh sẽ đọc lời giải thích trước."""
+    rows: list[list] = []
+    for it in sorted(items, key=lambda t: (t[0].y0, t[0].x0)):
+        mid = (it[0].y0 + it[0].y1) / 2
+        for row in rows:
+            seed = row[0][0]
+            if seed.y0 <= mid <= seed.y1 or it[0].y0 <= (seed.y0 + seed.y1) / 2 <= it[0].y1:
+                row.append(it)
+                break
+        else:
+            rows.append([it])
+    return [it for row in rows for it in sorted(row, key=lambda t: (round(t[0].x0 / 20), t[0].y0))]
+
+
 def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None = None) -> dict:
     """SVG đúng tỉ lệ cho phần sơ đồ của trang. Vùng sơ đồ = các nét vẽ (trừ đầu trang, thanh tiêu đề mục,
     cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang."""
@@ -451,11 +468,34 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
     rotated = [r for r in _rotated_lines(pg, x_max)
                if (r["rect"].intersects(region + (-6, -6, 6, 6)) or _known(r["text"]) not in known)
                and not any(r["rect"].intersects(x) for x in bars)]
-    headings = {_known(re.sub(r"^#+\s*", "", ln)) for ln in known_text.split("\n") if ln.lstrip().startswith("#")}
+    # Tiêu đề Markdown của trang (so nguyên văn, không so phần đuôi: nhãn ô "Investment property" p181 trùng
+    # đuôi tiêu đề "2. IAS 40 – Investment property" nhưng là chữ của sơ đồ). Dạng bỏ số mục ("2.4 Transfer…"
+    # → "transfer…") chỉ tính khi ngay bên trái cùng hàng có ô ghi đúng số đó ("1.2 ▸ Scope", "3 ▸ Financing
+    # category"); không thì là nhãn ô trùng tên mục ("Control" p461, "1 ▸ Operating" dưới "1 7 Operating" p869).
+    headings: set[str] = set()
+    bare_headings: dict[str, set[str]] = {}
+    num = re.compile(r"^(\d+(?:\.\d+)*|[IVXL]+)\.?\s+|^(\d+(?:\.\d+)*|[IVXL]+)\.(?=\S)")
+    for ln in known_text.split("\n"):
+        if ln.lstrip().startswith("#"):
+            title = re.sub(r"^#+\s*", "", ln.strip())
+            if num.match(title) or re.match(r"(?i)example\b", title):  # tiêu đề không số ("What are the requirements…?" p1058) là chữ ô sơ đồ:
+                headings.add(_known(title))  # giữ trong SVG, bản Markdown bị bỏ ở bước render
+            while (m := num.match(title)):  # "3.2 3.2.2. Professional…" (p16): mỗi dạng còn số đều là tiêu đề
+                title = title[m.end():]
+                if num.match(title):
+                    headings.add(_known(title))
+                bare_headings.setdefault(_known(title), set()).add(m.group(1) or m.group(2))
+    headings.discard("")
+    bare_headings.pop("", None)
     lrect = lambda l: fitz.Rect(l["x0"], l["top"], l["x1"], l["bottom"])  # noqa: E731
     line_text = lambda l: " ".join(w["text"] for w in l["words"])  # noqa: E731
     cands, keep = [], []
-    for b in _text_blocks(ppg, x_max):
+    all_blocks = _text_blocks(ppg, x_max)
+    badges = [(b[0], m.group(1)) for b in all_blocks
+              if len(b) == 1 and (m := re.fullmatch(r"(\d+(?:\.\d+)*|[IVXL]+)\.?", line_text(b[0])))]
+    # Ô số xếp thành cột (danh sách 1…5 của sơ đồ p869) không phải số mục.
+    badges = [(n, no) for n, no in badges if sum(abs(n2["x0"] - n["x0"]) < 4 for n2, _ in badges) < 3]
+    for b in all_blocks:
         br = fitz.Rect(min(l["x0"] for l in b), b[0]["top"], max(l["x1"] for l in b), b[-1]["bottom"])
         text = " ".join(w["text"] for l in b for w in l["words"])
         if any(br.intersects(x) for x in bars):
@@ -469,7 +509,9 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
                     keep.append(True)
             continue
         key = _known(text)
-        if key and any(h.endswith(key) for h in headings if len(key) >= 8 or h == key):
+        if key and (key in headings or any(
+                no in bare_headings.get(key, ()) and abs(n["top"] - b[0]["top"]) < 6 and 0 <= b[0]["x0"] - n["x1"] < 80
+                for n, no in badges)):
             # tiêu đề nằm sát sơ đồ ("2.3.1. Significant…", "3.2.2.Professional…") đã là heading Markdown
             continue
         cands.append((br, b))
@@ -531,14 +573,14 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
             x0 = round(ln["x0"])
             g.append(f'<text x="{x0}" y="{ln["bottom"] - 0.2 * ln["size"]:.0f}" font-size="{ln["size"]:.1f}" '
                      f'textLength="{ln["x1"] - x0:.0f}" lengthAdjust="spacing">{line}</text>')
-        texts.append(((round(br.y0 / 8), br.x0), "<g>" + "".join(g) + "</g>"))
+        texts.append((br, "<g>" + "".join(g) + "</g>"))
     for r in rotated:
         bold = ' font-weight="bold"' if r["bold"] else ""
-        texts.append(((round(r["rect"].y0 / 8), r["rect"].x0),
+        texts.append((r["rect"],
                       f'<text x="{r["x"]:.1f}" y="{r["y"]:.1f}" font-size="{r["size"]:.1f}"{bold} '
                       f'textLength="{max(r["rect"].width, r["rect"].height):.0f}" lengthAdjust="spacing" '
                       f'transform="rotate({r["angle"]:.0f} {r["x"]:.1f} {r["y"]:.1f})">{html.escape(r["text"])}</text>'))
-    texts = [t for _, t in sorted(texts, key=lambda t: t[0])]
+    texts = [t for _, t in _reading_order(texts)]
     pad = 4
     vb = f"{region.x0 - pad:.0f} {region.y0 - pad:.0f} {region.width + 2 * pad:.0f} {region.height + 2 * pad:.0f}"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" width="100%" style="background:#fff;'
@@ -546,6 +588,56 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
            + "".join(shapes) + '<g fill="#111">' + "".join(texts) + "</g></svg>")
     res.update(accepted=True, html=svg, info=f"SVG {len(drawings)} nét, {len(blocks)} khối chữ, {len(svg)} ký tự")
     return res
+
+
+def side_by_side_rows(pg, ppg) -> tuple[int, int]:
+    """(số hàng có ≥2 khối chữ đặt cạnh nhau, số nét vẽ) trong phần nội dung trang.
+
+    Sơ đồ vẽ bằng nét vector (không phải ảnh) thì engine không cắt thành hình nên không qua bước phân loại.
+    Dấu hiệu chắc nhất là các ô chữ đứng cạnh nhau trên nhiều hàng (Có/Không p141, "A ≫ B" p181, nhãn ↔ lời
+    giải thích p869): trải thành đoạn văn thì mất cặp nào đi với cặp nào. Danh sách ô số xếp dọc (p258) hay
+    một hàng biểu tượng (p77) đọc tuần tự vẫn đúng nên không tính."""
+    raw = ppg.extract_words()
+    has_notes = any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in raw)
+    x_max = NOTES_X if has_notes else pg.rect.width
+    n_draw = sum(1 for dr in pg.get_drawings()
+                 if dr["rect"].y1 >= 90 and dr["rect"].x0 < x_max - 1
+                 and not (dr["rect"].width > 0.9 * pg.rect.width and dr["rect"].height > 0.9 * pg.rect.height))
+    boxes = []
+    for b in _text_blocks(ppg, x_max):
+        if b[0]["top"] < 88:  # đầu trang + thanh tiêu đề mục
+            continue
+        if not re.search(r"[A-Za-z]{2,}", " ".join(w["text"] for ln in b for w in ln["words"])):
+            continue  # ô chỉ có số/ký hiệu (số thứ tự, "≫")
+        boxes.append((min(ln["x0"] for ln in b), b[0]["top"], max(ln["x1"] for ln in b), b[-1]["bottom"]))
+    keys = set()
+    for a in boxes:
+        for c in boxes:
+            if a[2] + 8 < c[0]:
+                overlap = min(a[3], c[3]) - max(a[1], c[1])
+                if overlap > 0.5 * min(a[3] - a[1], c[3] - c[1]):
+                    keys.add(round(max(a[1], c[1]) / 6))
+    rows, last = 0, -9
+    for k in sorted(keys):
+        if k - last > 2:
+            rows += 1
+        last = k
+    return rows, n_draw
+
+
+def vector_diagram_pages(doc, pl, bodies: dict[int, str], skip: set[int], min_rows: int = 2) -> list[int]:
+    """Trang (từ 0) có sơ đồ vẽ bằng nét vector mà bước hình không bắt được. Bỏ trang engine đã ra bảng
+    (bảng Markdown/HTML giữ được hàng-cột) và trang đã là ứng viên clone."""
+    out = []
+    for i in range(len(doc)):
+        body = bodies.get(i, "")
+        if i in skip or "<table" in body or re.search(r"^\|.*\|$", body, re.M):
+            continue
+        rows, n_draw = side_by_side_rows(doc[i], pl.pages[i])
+        pl.pages[i].flush_cache()
+        if rows >= min_rows and n_draw >= 3:
+            out.append(i)
+    return out
 
 
 def layout_dir(work_dir: Path) -> Path:
@@ -594,10 +686,6 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         r = results.get(f.id)
         if r is not None and r.kind in kinds:
             page_kinds.setdefault(f.page, set()).add(r.kind)
-    only = lcfg.get("only_pages")
-    if only:
-        pages = [p for p in pages if p + 1 in set(only)]
-    todo = [p for p in pages if p not in done or lcfg.get("redo")]
     raw_path = work_dir / "book_raw.md"
     raw_text = raw_path.read_text(encoding="utf-8") if raw_path.exists() else ""
     bodies = page_bodies(raw_text)
@@ -607,6 +695,21 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
     ldir.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open(cfg["input_pdf"])
     pl = pdfplumber.open(cfg["input_pdf"])
+    vector: set[int] = set()
+    if lcfg.get("vector_pages", True):
+        vfile = ldir / "vector_pages.txt"  # dò cả sách ~1 phút → lưu lại
+        if vfile.exists() and not lcfg.get("redo"):
+            vector = set(json.loads(vfile.read_text(encoding="utf-8")))
+        else:
+            vector = set(vector_diagram_pages(doc, pl, bodies, set(pages) | set(page_kinds),
+                                              int(lcfg.get("vector_min_rows", 2))))
+            vfile.write_text(json.dumps(sorted(vector)), encoding="utf-8")
+        print(f"Sơ đồ vector không qua bước hình: {len(vector)} trang", flush=True)
+        pages = sorted(set(pages) | vector)
+    only = lcfg.get("only_pages")
+    if only:
+        pages = [p for p in pages if p + 1 in set(only)]
+    todo = [p for p in pages if p not in done or lcfg.get("redo")]
     ok = 0
     for idx in todo:
         known = re.sub(r"<!-- pdf2md:figure \S+ -->", " ", bodies.get(idx, ""))
@@ -628,7 +731,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
             r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"], "kind": None}
         pl.pages[idx].flush_cache()
         rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
-               "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"]}
+               "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"],
+               "source": "vector" if idx in vector else "figure"}
         if r["accepted"]:
             rel = f"assets/slide_p{idx + 1:04d}.jpg"
             if not (output_dir / rel).exists():

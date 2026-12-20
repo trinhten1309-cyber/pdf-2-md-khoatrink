@@ -204,20 +204,42 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", _html.unescape(re.sub(r"<[^>]+>", " ", text)).lower())
 
 
-def strip_cloned_text(body: str, clone_html: str) -> str:
+def strip_cloned_text(body: str, clone_html: str, mark: str | None = None) -> str:
     """Bỏ các dòng chữ của engine mà sơ đồ clone (SVG/bảng) đã chứa — tránh nội dung sơ đồ hiện hai lần
     (một lần trải phẳng, một lần trong hình). Giữ tiêu đề, dấu hình, dấu trang và chữ nằm ngoài sơ đồ.
 
     Một dòng coi là trùng khi ≥80% cặp từ liền nhau của nó (ghép không dấu cách, nên khớp cả chữ PDF
-    thiếu dấu cách như "thefinancial") có trong chữ của bản clone; dòng 1–2 từ thì phải khớp nguyên dòng."""
+    thiếu dấu cách như "thefinancial") có trong chữ của bản clone; dòng 1–2 từ thì phải khớp nguyên dòng.
+    `mark`: chèn vào chỗ dòng đầu tiên bị bỏ (vị trí sơ đồ trong trang), hoặc cuối trang nếu không bỏ dòng nào."""
     target = _norm(clone_html)
+    groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
+              for g in g if g}  # chữ từng ô/dòng của bản clone
     out: list[str] = []
     dropped_prev = False
+    marked = mark is None
+
+    def drop() -> None:
+        nonlocal marked
+        if not marked:
+            out.extend(["", mark, ""])
+            marked = True
+    badge = re.compile(r"^(?:\d{1,2}\s+)+(?=[A-Za-z])")  # số thứ tự trong ô tròn/lục giác ("##### 1 7 Operating")
     for line in body.split("\n"):
         s = line.strip()
-        label = re.sub(r"^#+\s*", "", s) if s.startswith("#") else ""
-        if (label and len(label.split()) <= 4 and not re.match(r"(?i)(example|\d|[IVXL]+\.)", label)
-                and len(_norm(label)) >= 3 and _norm(label) in target):
+        full = re.sub(r"^#+\s*", "", s) if s.startswith("#") else ""
+        label = badge.sub("", full)
+        # Nhãn ngắn không số: chỉ cần có trong chữ clone. Tiêu đề có số ("3 Financing category") thì phải
+        # trùng nguyên một ô — câu trong sơ đồ có thể chứa nó ("…or financing category", p872).
+        # Tiêu đề dài: là phần đầu một ô (tên ô + nội dung ô cùng một khối chữ, p563 "Step 1: …").
+        n = _norm(label)
+        if label != full:
+            hit = n in groups
+        elif len(label.split()) > 4:
+            hit = any(g.startswith(n) for g in groups)
+        else:
+            hit = n in target
+        if label and not re.match(r"(?i)(example|\d|[IVXL]+\.)", label) and len(n) >= 3 and hit:
+            drop()
             continue  # nhãn trong sơ đồ bị engine coi là tiêu đề ("### Treatment:", "###### Note:")
         if not s or s.startswith(("#", "<!--")) or FIG_TOKEN_RE.search(s):
             out.append(line)
@@ -227,7 +249,7 @@ def strip_cloned_text(body: str, clone_html: str) -> str:
             if not dropped_prev:
                 out.append(line)
             continue
-        words = [w for w in (_norm(w) for w in re.sub(r"<[^>]+>", " ", s).split()) if w]
+        words = [w for w in (_norm(w) for w in badge.sub("", re.sub(r"<[^>]+>", " ", s)).split()) if w]
         if len(words) >= 3:
             pairs = [a + b for a, b in zip(words, words[1:])]
             dup = sum(p in target for p in pairs) >= 0.8 * len(pairs)
@@ -235,19 +257,23 @@ def strip_cloned_text(body: str, clone_html: str) -> str:
             n = "".join(words)
             dup = len(n) >= 4 and n in target
         if dup:
+            drop()
             dropped_prev = True
             continue
         out.append(line)
         dropped_prev = False
+    if not marked:
+        out.extend(["", mark, ""])
     return "\n".join(out)
 
 
-def _strip_layout_pages(raw: str, pages: dict[int, str]) -> str:
+def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] | None = None) -> str:
+    marks = marks or {}
     parts = re.split(PAGE_MARK_RE, raw)  # [trước trang đầu, số, nội dung, số, nội dung, ...]
     for i in range(1, len(parts) - 1, 2):
         idx = int(parts[i])
         if idx in pages:
-            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx])
+            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx))
     out = [parts[0]]
     for i in range(1, len(parts) - 1, 2):
         out += [PAGE_MARK.format(parts[i]), parts[i + 1]]
@@ -272,8 +298,15 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
         f, r = figures.get(fid), results.get(fid)
         if f and r and f.page in layouts and f.page not in good and r.kind in LAYOUT_KINDS:
             layout_fig.setdefault(f.page, fid)
-    if layout_fig:
-        raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in layout_fig})
+    # Sơ đồ vẽ bằng nét vector không có dấu hình trong chữ engine: đặt bản clone vào chỗ chữ của sơ đồ.
+    vector = {p for p, lay in layouts.items() if lay.get("source") == "vector" and p not in layout_fig and p not in good}
+    vmark = "<!-- pdf2md:layout {} -->"
+    if layout_fig or vector:
+        raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in set(layout_fig) | vector},
+                                  {p: vmark.format(p) for p in vector})
+        for p in vector:
+            raw = raw.replace(vmark.format(p), layouts[p]["html"] + "\n\n"
+                              + original_block(layouts[p].get("image") or "", f"slide PDF p.{p + 1}"), 1)
 
     def fig_sub(m: re.Match) -> str:
         fid = m.group(1)

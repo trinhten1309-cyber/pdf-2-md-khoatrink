@@ -36,6 +36,8 @@ DEFAULTS: dict[str, Any] = {
         "only_pages": None,
         "redo": False,
         "scale": 1.5,
+        "vector_pages": True,           # thêm trang sơ đồ vẽ bằng nét vector mà bước hình không bắt được
+        "vector_min_rows": 2,           # ...nhận ra qua >= 2 hàng có khung chữ đặt cạnh nhau
     },
     "slides": {                         # bước 3f: chép lại cả slide cho trang có sơ đồ/bảng/biểu đồ
         "enabled": True,

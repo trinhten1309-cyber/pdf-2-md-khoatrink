@@ -26,3 +26,23 @@ Công cụ: `vc.py export <trang,...>` (scratchpad) → `pages/p<N>.png` + `p<N>
 
 | Trang | Loại mẫu | Đánh giá | Ghi chú |
 |---|---|---|---|
+| 1 | photo-described | Đúng | Mô tả ảnh bìa hợp lý |
+| 3 | photo-described | Đúng | |
+| 5 | ngẫu nhiên | Sai (cấu trúc) | Đủ chữ; VLM nối mũi tên thành vòng A→…→G→A, hình gốc: A → cột giữa, cột giữa ↓, ↔ F |
+| 16 | diagram | Nhỏ | Đủ chữ; tiêu đề 3 / 3.2 / 3.2.2 bị đảo, quan hệ sơ đồ trái mất (MinerU) |
+| 23 | diagram | Nhỏ | Đúng cấu trúc; tên nhóm "Influences on ethics/Outcomes" tự đặt |
+| 28 | diagram | **Sai** | Sơ đồ bịa cả quy trình "Audit planning… Identify… Recommendation" không có trong hình; "Exam focus" lặp |
+| 33 | sổ lạ | Đúng | Ghi chú bên lề thành đoạn riêng, đủ chữ |
+| 34 | số lạ | Nhỏ | Đủ chữ; ô chú thích xuống dòng vụn |
+| 43 | ngẫu nhiên | Nhỏ | Mất "The pr" đầu câu ("oposed decrease…") |
+| 44 | sơ đồ | Sai (cấu trúc) | Bảng tóm tắt chương bị dàn phẳng: tiêu đề cột tách khỏi danh sách (MinerU) |
+| 53 | diagram | Nhỏ | Đủ 5 yếu tố; mũi tên vòng + subgraph thừa tự đặt |
+| 56 | diagram | Đúng | |
+| 76 | ngẫu nhiên | Nhỏ | Ô IFRS 3 tách nhiều dòng bảng; 2 gạch đầu dòng dồn 1 dòng |
+| 82 | diagram | **Sai** | Sơ đồ bịa "Indicator 1/2/3", "Market indicators" (chữ trang vẫn đủ) |
+
+**Đợt 1 (bản 898d6d3):** 4 Đúng · 6 Nhỏ · 4 Sai. Sửa ngay: kiểm tra chữ bịa (47766da) — trên 173 hình đã chuyển
+bắt 33 hình (gồm p161, p1105: VLM thêm nội dung IAS 16/IFRS 12 từ kiến thức, không có trên trang; 7 sơ đồ
+mô tả biểu tượng; 4 câu trả lời chèn ảnh base64) → làm lại bằng `pdf2md-sbr-gpu-figures5` (15:29 UTC).
+Chưa sửa (bước chữ MinerU): thứ tự tiêu đề, bảng tóm tắt dàn phẳng, mất vài ký tự đầu câu, mũi tên sai cấu trúc.
+Các đợt sau soát trên bản mới (sau figures5).

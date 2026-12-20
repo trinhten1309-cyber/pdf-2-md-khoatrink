@@ -100,3 +100,15 @@ def test_repair_words_replaces_only_misreads_the_book_never_uses():
     assert out.split("\n\n")[1] == "Purchase price less any trade discount or rebate (*) Initial estimate of dismantling"
     assert "The lessee pays rent" in out  # "lesser" chưa gặp trong sách: không thay
     assert len(fixes) == 2
+
+
+def test_restore_heading_numbers_from_the_second_ocr():
+    from pdf2md.ocrfill import heading_levels, restore_heading_numbers
+
+    md = "# II. FAIR VALUE\n\n## The definition of fair value\n\nStatement of profit or loss and other income\n\nText"
+    lines = [{"text": "1. The definition of fair value"}, {"text": "3.Statement of profit or loss and other income"},
+             {"text": "Text"}]
+    out = restore_heading_numbers(md, lines, heading_levels("## 2. Warranties\n### 2.4 Allocate"))
+    assert "## 1. The definition of fair value" in out
+    assert "## 3. Statement of profit or loss and other income" in out
+    assert out.endswith("\n\nText")

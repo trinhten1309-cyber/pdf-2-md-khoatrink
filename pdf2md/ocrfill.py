@@ -433,3 +433,39 @@ def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[st
             fixes.append((" ".join(old), " ".join(rep)))
         out.append(" ".join(new))
     return "\n\n".join(out), fixes
+
+
+_NUMBERED = re.compile(r"^\s*(\d+(?:\.\d+)*\.?)\s*(\S.*)$")
+
+
+def heading_levels(md: str) -> dict[int, int]:
+    """Cấp tiêu đề thường dùng cho từng độ sâu đánh số ("3." → 1, "3.1" → 2) trong Markdown."""
+    seen: dict[int, dict[int, int]] = {}
+    for hashes, num in re.findall(r"(?m)^(#+)\s+(\d+(?:\.\d+)*)\.?\s", md):
+        d = num.count(".") + 1
+        seen.setdefault(d, {}).setdefault(len(hashes), 0)
+        seen[d][len(hashes)] += 1
+    return {d: max(c, key=c.get) for d, c in seen.items()}
+
+
+def restore_heading_numbers(md: str, lines: list[dict], levels: dict[int, int]) -> str:
+    """Tiêu đề in trên dải màu: MinerU hay mất số ("1. The definition…" → "The definition…") hoặc mất cả
+    dạng tiêu đề. Dòng OCR phụ có số + đúng phần chữ đó → trả lại số (và cấp tiêu đề theo độ sâu số)."""
+    numbered = {}
+    for ln in lines:
+        m = _NUMBERED.match(ln["text"])
+        if m and len(_norm(m.group(2))) >= 8:
+            numbered.setdefault(_norm(m.group(2)), m.group(1).rstrip("."))
+    if not numbered:
+        return md
+    out = []
+    for row in md.split("\n"):
+        m = re.match(r"^(#+)\s+(.*)$", row)
+        text = m.group(2) if m else row.strip()
+        num = numbered.get(_norm(text)) if text and not _NUMBERED.match(text) else None
+        if num:
+            depth = num.count(".") + 1
+            hashes = m.group(1) if m else "#" * levels.get(depth, min(depth + 1, 6))
+            row = f"{hashes} {num}. {text}" if depth == 1 else f"{hashes} {num} {text}"
+        out.append(row)
+    return "\n".join(out)

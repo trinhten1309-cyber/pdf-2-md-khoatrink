@@ -64,7 +64,8 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     todo = [p for p in pages if p.index in ocr_pages]
     if not todo:
         return
-    from .ocrfill import PageOCR, bigrams, fill_page, repair_words, unglue_badges, unglue_words, word_counts
+    from .ocrfill import (PageOCR, bigrams, fill_page, heading_levels, repair_words, restore_heading_numbers,
+                          unglue_badges, unglue_words, word_counts)
 
     pairs = bigrams("\n".join(p.text for p in pages))
     for p in todo:
@@ -78,11 +79,13 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         return
     rows = []
     counts = word_counts("\n".join(p.text for p in pages))
+    levels = heading_levels("\n".join(p.text for p in pages))
     cache: dict[str, list] = {}
     for p in todo:
         lines = ocr.lines(p.index)
         cache[str(p.index)] = lines
         body = [ln for ln in lines if not ln["edge"]]
+        p.text = restore_heading_numbers(p.text, body, levels)
         p.text, fixed = repair_words(p.text, body, counts)
         p.text, added = fill_page(p.text, body)
         rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]

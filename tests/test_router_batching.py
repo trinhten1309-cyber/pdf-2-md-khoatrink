@@ -77,3 +77,28 @@ def test_done_batch_dirs_skips_overlapping_trial_batches(tmp_path):
             (bd / name / "DONE").write_text("1\n")
     names = [p.name for p in done_batch_dirs(tmp_path / "w")]
     assert names == ["batch001_p0001-0050", "batch002_p0051-0100", "batch001_p0120-0121"]
+
+
+def test_plan_batches_splits_mixed_files_by_page_kind():
+    b = plan_batches(10, 4, ocr_pages=[3, 4, 5, 9])
+    assert [(x.first, x.last, x.ocr) for x in b] == [(0, 2, False), (3, 5, True), (6, 8, False), (9, 9, True)]
+    assert b[1].name.endswith("_ocr") and not b[0].name.endswith("_ocr")
+
+
+def test_route_finds_image_only_pages_in_a_mixed_pdf(tmp_path):
+    import pytest
+    pytest.importorskip("pypdfium2")
+    pymupdf = pytest.importorskip("pymupdf")
+    from pdf2md.router import route
+
+    src = pymupdf.open()
+    p = src.new_page()
+    p.insert_text((72, 72), "This page has a real text layer with enough words to be read. " * 3)
+    pix = p.get_pixmap(dpi=72)
+    img = src.new_page()  # trang scan: chỉ một ảnh phủ cả trang, không có lớp chữ
+    img.insert_image(img.rect, stream=pix.tobytes("png"))
+    src.new_page()  # trang trắng: không cần OCR
+    pdf = tmp_path / "mixed.pdf"
+    src.save(pdf)
+    d = route(pdf)
+    assert d.ocr_pages == [1] and not d.force_ocr and "lẫn" in d.reason

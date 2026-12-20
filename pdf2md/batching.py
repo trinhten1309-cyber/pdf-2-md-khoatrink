@@ -26,39 +26,43 @@ class Batch:
     index: int   # từ 1
     first: int   # trang PDF từ 0, tính cả hai đầu
     last: int
+    ocr: bool | None = None  # file lẫn: batch toàn trang ảnh (True) / toàn trang có chữ (False)
 
     @property
     def name(self) -> str:
-        return f"batch{self.index:03d}_p{self.first + 1:04d}-{self.last + 1:04d}"
+        return f"batch{self.index:03d}_p{self.first + 1:04d}-{self.last + 1:04d}" + ("_ocr" if self.ocr else "")
 
     @property
     def n_pages(self) -> int:
         return self.last - self.first + 1
 
 
-def plan_batches(total_pages: int, per_batch: int, pages: list[int] | None = None) -> list[Batch]:
+def plan_batches(total_pages: int, per_batch: int, pages: list[int] | None = None,
+                 ocr_pages: list[int] | None = None) -> list[Batch]:
     """Chia [0, total_pages) thành các batch liên tiếp, mỗi batch tối đa per_batch trang.
 
     `pages` (tuỳ chọn): chỉ xử lý các trang này (từ 0); các trang liên tiếp được gom
     thành dải, mỗi dải lại chia theo per_batch.
+    `ocr_pages` (file lẫn): dải cũng tách ở chỗ đổi loại trang, mỗi batch mang cờ OCR riêng.
     """
-    if pages is None:
-        ranges = [(0, total_pages - 1)] if total_pages > 0 else []
-    else:
-        ranges = []
-        for p in sorted(set(pages)):
-            if not 0 <= p < total_pages:
-                raise ValueError(f"Trang {p + 1} vượt quá số trang ({total_pages})")
-            if ranges and p == ranges[-1][1] + 1:
-                ranges[-1] = (ranges[-1][0], p)
-            else:
-                ranges.append((p, p))
+    for p in pages or ():
+        if not 0 <= p < total_pages:
+            raise ValueError(f"Trang {p + 1} vượt quá số trang ({total_pages})")
+    want = sorted(set(pages)) if pages is not None else range(total_pages)
+    ocr = set(ocr_pages) if ocr_pages is not None else None
+    ranges: list[tuple[int, int, bool | None]] = []
+    for p in want:
+        kind = (p in ocr) if ocr is not None else None
+        if ranges and p == ranges[-1][1] + 1 and ranges[-1][2] == kind:
+            ranges[-1] = (ranges[-1][0], p, kind)
+        else:
+            ranges.append((p, p, kind))
     out: list[Batch] = []
-    for a, b in ranges:
+    for a, b, kind in ranges:
         s = a
         while s <= b:
             e = min(s + per_batch - 1, b)
-            out.append(Batch(len(out) + 1, s, e))
+            out.append(Batch(len(out) + 1, s, e, kind))
             s = e + 1
     return out
 
@@ -94,7 +98,8 @@ def run_one(engine: Engine, pdf: Path, batch: Batch, batches_dir: Path, log_dir:
           f"(trang {batch.first + 1}-{batch.last + 1})", flush=True)
     t0 = time.time()
     try:
-        engine.run(pdf, batch.first, batch.last, partial, force_ocr=force_ocr, env=env, log_file=log_file)
+        engine.run(pdf, batch.first, batch.last, partial, force_ocr=force_ocr if batch.ocr is None else batch.ocr,
+                   env=env, log_file=log_file)
     except Exception as exc:  # noqa: BLE001 - ghi log rồi báo lỗi cho batch này
         with open(log_file, "a", encoding="utf-8") as log:
             log.write(traceback.format_exc())

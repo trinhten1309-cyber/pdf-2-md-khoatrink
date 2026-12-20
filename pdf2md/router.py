@@ -16,6 +16,7 @@ class RouteDecision:
     force_ocr: bool      # chỉ có nghĩa với PDF
     reason: str
     total_pages: int | None = None
+    ocr_pages: list[int] | None = None  # file lẫn: các trang (từ 0) cần OCR; None = theo force_ocr cho cả file
 
 
 _WORD_RE = re.compile(r"[A-Za-zÀ-ỹ]{2,}")
@@ -62,6 +63,45 @@ def has_text_layer(pdf_path: str | Path, sample: int = 10, min_chars: int = 200,
     return ok, reason, n
 
 
+def page_needs_ocr(page, min_chars: int = 40, min_quality: float = 0.6) -> bool:
+    """Trang (pypdfium2) cần OCR: không có lớp chữ đọc được VÀ có nội dung để đọc — ảnh phủ >= 30% trang
+    (scan/ảnh chụp) hoặc nhiều nét vẽ (chữ đã bị chuyển thành đường cong). Trang trắng thì không."""
+    import pypdfium2.raw as raw
+
+    tp = page.get_textpage()
+    text = tp.get_text_range()
+    tp.close()
+    if len(text.strip()) >= min_chars and text_quality(text) >= min_quality:
+        return False
+    w, h = page.get_size()
+    img_area, n_path = 0.0, 0
+    for obj in page.get_objects(max_depth=3):
+        if obj.type == raw.FPDF_PAGEOBJ_IMAGE:
+            x0, y0, x1, y1 = obj.get_bounds()
+            img_area += max(0.0, min(x1, w) - max(x0, 0)) * max(0.0, min(y1, h) - max(y0, 0))
+        elif obj.type == raw.FPDF_PAGEOBJ_PATH:
+            n_path += 1
+    return img_area >= 0.3 * w * h or n_path >= 200
+
+
+def ocr_page_list(pdf_path: str | Path) -> tuple[list[int], int]:
+    """(các trang từ 0 cần OCR, tổng số trang) — xét TỪNG trang, nên file lẫn trang điện tử và trang scan
+    (vd sách scan có vài trang chèn bản điện tử) đi đúng đường cho mỗi trang."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(pdf_path))
+    try:
+        out = []
+        for i in range(len(doc)):
+            page = doc[i]
+            if page_needs_ocr(page):
+                out.append(i)
+            page.close()
+        return out, len(doc)
+    finally:
+        doc.close()
+
+
 def route(path: str | Path, ocr: str = "auto") -> RouteDecision:
     path = Path(path)
     ext = path.suffix.lower()
@@ -75,7 +115,16 @@ def route(path: str | Path, ocr: str = "auto") -> RouteDecision:
     if ocr == "off":
         from pypdf import PdfReader
         return RouteDecision("pdf", False, "ocr=off", len(PdfReader(str(path)).pages))
-    ok, reason, n = has_text_layer(path)
-    if ok:
-        return RouteDecision("pdf", False, f"PDF điện tử ({reason}) → tắt OCR", n)
-    return RouteDecision("pdf", True, f"PDF scan ({reason}) → bật OCR", n)
+    try:
+        need, n = ocr_page_list(path)
+    except ImportError:  # không có pypdfium2: quyết định cho cả file theo trang mẫu
+        ok, reason, n = has_text_layer(path)
+        if ok:
+            return RouteDecision("pdf", False, f"PDF điện tử ({reason}) → tắt OCR", n)
+        return RouteDecision("pdf", True, f"PDF scan ({reason}) → bật OCR", n)
+    if not need:
+        return RouteDecision("pdf", False, f"PDF điện tử (mọi {n} trang có lớp chữ) → tắt OCR", n)
+    if len(need) == n:
+        return RouteDecision("pdf", True, f"PDF scan/ảnh (cả {n} trang không có lớp chữ) → bật OCR", n)
+    return RouteDecision("pdf", False, f"PDF lẫn: {len(need)}/{n} trang là ảnh → OCR riêng các trang đó", n,
+                         ocr_pages=need)

@@ -54,7 +54,10 @@ def step_ocr(cfg: dict, pages: list[int] | None = None) -> list[dict]:
         convert_office(src, bdir)
         return [{"batch": bdir.name, "status": "done", "seconds": 0.0}]
     engine = get_engine(cfg["engine"], **(cfg.get("engine_options") or {}))
-    batches = plan_batches(decision.total_pages, int(cfg["pages_per_batch"]), pages)
+    batches = plan_batches(decision.total_pages, int(cfg["pages_per_batch"]), pages, decision.ocr_pages)
+    ocr_pages = list(range(decision.total_pages)) if decision.force_ocr else (decision.ocr_pages or [])
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "ocr_pages.json").write_text(json.dumps(ocr_pages), encoding="utf-8")  # trang không có lớp chữ
     print(f"Engine {engine.name}: {decision.total_pages} trang → {len(batches)} batch", flush=True)
     runs = run_batches(engine, src, batches, work, decision.force_ocr, cfg.get("gpus", "auto"),
                        deadline(cfg))

@@ -11,7 +11,10 @@ How to write each element:
 - Formulas drawn with boxes and operator signs (=, +, −, ×, ÷) → ONE line of text with the signs exactly as
   drawn, e.g. "**Cost model:** Carrying amount = Cost − Accumulated depreciation − Accumulated impairment loss".
   Look carefully at every sign: "−" (minus) and "=" (equals) are different.
-- Arrows / flows → "A → B" inside the bullets, only where an arrow is actually drawn.
+- Arrows / flows → "A → B" inside the bullets, only where an arrow is actually drawn. A row "cause ➡ result"
+  becomes one line "cause → result" (keep rows as rows, do not turn them into columns).
+- Labels placed on a decorative shape (zigzag line, circle, puzzle, pencil, icons) with no arrows between them
+  → a plain bullet list in reading order, with no arrows.
 - Real tables (rows and columns of data, calculations, Dr/Cr entries) → a simple Markdown pipe table
   (| a | b |). No HTML, no colours, no styles, no merged cells; leave a cell empty if it is empty.
 - Annotation bubbles / side notes that point at a word or a paragraph → put the note in italics in brackets

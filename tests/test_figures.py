@@ -383,3 +383,11 @@ def test_invented_words_from_topic_knowledge_rejected():
     ok = 'flowchart LR\n  hasJointControl["Joint controls"] --> B["Assets"]\n  classDef x fill:#fff'
     assert invented_words(ok, "joint control asset") == []
     assert invented_words("<p>Revenue rises sharply.</p><table><tr><td>Revenue</td></tr></table>", "revenue") == []
+
+
+def test_messy_pages_detects_hard_line_breaks():
+    from pdf2md.figures.slides import messy_pages
+
+    raw = ("<!-- pdf2md:page 0 -->\n\nNormal paragraph text.\n\n<!-- pdf2md:page 1 -->\n\n"
+           + "".join(f"word{i}   \n" for i in range(8)))
+    assert messy_pages(raw) == {1}

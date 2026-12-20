@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from ..engines.base import PAGE_MARK_RE
 from . import prompts
 from .convert import _PLACEHOLDER_RE, _tokens, invented_numbers, invented_words
 from .types import CALLOUT, CHART, DIAGRAM, PAGE, TABLE, Figure, FigureResult
@@ -53,6 +54,17 @@ def slide_pages(figures: list[Figure], results: dict[str, FigureResult], kinds: 
         elif r.kind in kinds:
             want.add(f.page)
     return sorted(want - done)
+
+
+_HARD_BREAK_RE = re.compile(r"\S {2,}$", re.M)
+
+
+def messy_pages(raw: str, min_breaks: int = 6) -> set[int]:
+    """Trang (từ 0) mà chữ của engine bị ngắt dòng vụn (ô chú thích, cột hẹp: "Does this   \nevidence support   ")
+    — đọc rất khó dù không có hình (lượt SBR p34, p35, p44)."""
+    parts = re.split(PAGE_MARK_RE, raw)
+    return {int(parts[i]) for i in range(1, len(parts), 2)
+            if len(_HARD_BREAK_RE.findall(parts[i + 1])) >= min_breaks}
 
 
 def render_page_image(pdf: str | Path, index: int, out: Path, scale: float = 2.0) -> str:
@@ -121,12 +133,18 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
     done = load_slides(work_dir)
     if not scfg.get("enabled", True) or not cfg.get("input_pdf"):
         return done
-    pages = slide_pages(figures, results, set(scfg.get("kinds") or SLIDE_KINDS))
+    pages = set(slide_pages(figures, results, set(scfg.get("kinds") or SLIDE_KINDS)))
+    raw_path = work_dir / "book_raw.md"
+    if scfg.get("messy_min_breaks") and raw_path.exists():
+        page_kind = {f.page for f in figures if (r := results.get(f.id)) is not None and r.kind == PAGE}
+        pages |= messy_pages(raw_path.read_text(encoding="utf-8"), int(scfg["messy_min_breaks"])) - page_kind
+    pages = sorted(pages)
     only = scfg.get("only_pages")
     if only:
         pages = [p for p in pages if p + 1 in set(only)]
     todo = [p for p in pages if p not in done or (scfg.get("retry_failed") and done[p].get("status") != "converted")]
-    print(f"Slide: {len(pages)} trang có sơ đồ/bảng/biểu đồ, {len(todo)} cần chép lại cả trang", flush=True)
+    print(f"Slide: {len(pages)} trang có sơ đồ/bảng/biểu đồ hoặc chữ ngắt dòng vụn, {len(todo)} cần chép lại",
+          flush=True)
     sdir = slides_dir(work_dir)
     sdir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()

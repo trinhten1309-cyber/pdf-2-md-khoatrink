@@ -39,6 +39,7 @@ DEFAULTS: dict[str, Any] = {
         "max_retries": 1,
         "scale": 2.0,                   # độ phân giải ảnh trang (2.0 ≈ 144 dpi)
         "retry_failed": False,
+        "messy_min_breaks": 6,          # trang có >= 6 dòng bị ngắt cứng (cột hẹp, ô chú thích) cũng chép lại
     },
     "photos": "describe",               # describe | drop | base64 | keep
     "pages": {

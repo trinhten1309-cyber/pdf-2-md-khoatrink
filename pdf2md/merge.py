@@ -67,27 +67,30 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     from .ocrfill import (PageOCR, bigrams, fill_page, heading_levels, repair_words, restore_heading_numbers,
                           unglue_badges, unglue_words, word_counts)
 
-    pairs = bigrams("\n".join(p.text for p in pages))
-    for p in todo:
-        p.text = unglue_words(unglue_badges(p.text), pairs)
     src = work_dir / "scan_clean.pdf"
     src = src if src.exists() else Path(cfg.get("input_pdf") or "")
+    cache: dict[str, list] = {}
     try:
         ocr = PageOCR(src, int(cfg.get("ocr_fill", {}).get("dpi", 200)))
+        for p in todo:
+            cache[str(p.index)] = ocr.lines(p.index)
     except Exception as e:  # noqa: BLE001 — thiếu rapidocr/pypdfium2 hoặc không mở được PDF
         print(f"Bỏ qua vá dòng OCR thiếu: {e}", flush=True)
+    # cặp từ có dấu cách ở chỗ khác (chữ engine + chữ OCR phụ) là bằng chứng để tách chữ dính
+    pairs = bigrams("\n".join([p.text for p in pages] + [ln["text"] for v in cache.values() for ln in v]))
+    for p in todo:
+        p.text = unglue_words(unglue_badges(p.text), pairs)
+    if not cache:
         return
     rows = []
     counts = word_counts("\n".join(p.text for p in pages))
     levels = heading_levels("\n".join(p.text for p in pages))
-    cache: dict[str, list] = {}
     for p in todo:
-        lines = ocr.lines(p.index)
-        cache[str(p.index)] = lines
-        body = [ln for ln in lines if not ln["edge"]]
+        body = [ln for ln in cache[str(p.index)] if not ln["edge"]]
         p.text = restore_heading_numbers(p.text, body, levels)
         p.text, fixed = repair_words(p.text, body, counts)
         p.text, added = fill_page(p.text, body)
+        p.text = unglue_words(p.text, pairs)
         rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]
         rows += [f"{p.index + 1}\tthêm\t{a}\n" for a in added]
     (work_dir / "ocr_lines.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")

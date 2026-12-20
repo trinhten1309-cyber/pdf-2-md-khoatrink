@@ -39,3 +39,18 @@ def test_prepare_scan_pdf_keeps_page_count_and_size(tmp_path):
     d = pymupdf.open(out)
     assert len(d) == 2 and info["pages"] == 1 and abs(info["rotated"][2] + 1.5) <= 0.25
     assert [round(p.rect.width) for p in d] == [400, 400] and "stays" in d[0].get_text()
+
+
+def test_cv_clone_traces_boxes_and_arrow_and_places_ocr_text():
+    from pdf2md.figures.cvclone import cv_clone_svg
+
+    img = np.full((300, 500, 3), 255, np.uint8)
+    cv2.rectangle(img, (20, 20), (200, 80), (250, 220, 120), -1)     # khung vàng
+    cv2.rectangle(img, (300, 20), (480, 80), (200, 200, 200), -1)    # khung xám
+    tri = np.array([[230, 40], [270, 50], [230, 60]], np.int32)
+    cv2.fillPoly(img, [tri], (120, 120, 120))                        # mũi tên
+    cv2.putText(img, "Yes", (60, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2)
+    lines = [{"bbox": (55, 40, 110, 65), "text": "Yes"}, {"bbox": (330, 40, 450, 65), "text": "IFRS 15", "low": True}]
+    svg = cv_clone_svg(img, lines)
+    assert svg.count("<path") >= 3 and ">Yes<" in svg and ">IFRS 15<" in svg
+    assert 'fill="#fff3a0"' in svg  # dòng OCR kém tin cậy được tô

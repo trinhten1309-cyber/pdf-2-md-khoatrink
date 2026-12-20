@@ -34,6 +34,9 @@ How to write each element:
 - Journal entries written in a box (Dr … / Cr …) → under the box's title, one line per Dr/Cr line, in the
   same order, e.g. "#### Revaluation gain" then "- Dr PPE" / "- Cr Other Comprehensive Income *(Revaluation
   surplus)*". Do not centre anything.
+- A box with a title bar and a body (e.g. "Gain from disposal" over "Debit Cash / Credit Gain on disposal /
+  Credit PPE") is ONE box: the body lines belong to that title. Never split title and body into two separate
+  branches. Example: "**Disposal proceeds > Carrying amount** → **Gain from disposal**:" then its Dr/Cr lines.
 - Annotation bubbles / side notes that point at a word or a paragraph → put the note in italics in brackets
   right after the word or paragraph it points to, e.g.
   "**Required:** **Discuss** *(Refer to ACCA)* the **ethical** *(Sub-requirement 1)* and

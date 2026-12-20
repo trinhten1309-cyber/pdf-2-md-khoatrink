@@ -27,6 +27,9 @@ How to write each element:
   **accounting implications** *(Sub-requirement 2)* of the above situations…". Do not draw them as boxes.
 - Key point / definition / example boxes → "> [!note] Title" callouts.
 - The result must be understandable WITHOUT the image: keep every piece of text next to the text it belongs to.
+- Every title printed on a banner, arrow shape, coloured box or segment (e.g. "Costs to obtain a contract")
+  becomes a "####" heading, and the text written beside it (its explanation, conditions, bullets) goes
+  directly under that heading. Never drop such a title and never merge two titles' texts.
 - Keep **bold** where the page is bold. Do NOT use Mermaid or HTML.
 
 The exact text of the page, extracted from the PDF, is given below. Use it to spell every word and number

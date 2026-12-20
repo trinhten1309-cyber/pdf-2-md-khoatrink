@@ -139,8 +139,8 @@ def cmd_run(args) -> None:
         meta = {
             "id": args.kernel, "title": args.title or args.kernel.split("/")[1],
             "code_file": "run.py", "language": "python", "kernel_type": "script",
-            "is_private": True, "enable_gpu": True, "enable_internet": True,
-            "machine_shape": "NvidiaTeslaT4",
+            "is_private": True, "enable_gpu": not args.cpu, "enable_internet": True,
+            **({} if args.cpu else {"machine_shape": "NvidiaTeslaT4"}),
             "dataset_sources": [s for s in args.datasets.split(",") if s],
             "competition_sources": [], "model_sources": [],
             "kernel_sources": [args.resume_from] if args.resume_from else [],
@@ -212,6 +212,7 @@ def main(argv=None) -> None:
     p.add_argument("--datasets", required=True, help="danh sách owner/slug, cách nhau dấu phẩy")
     p.add_argument("--params")
     p.add_argument("--title")
+    p.add_argument("--cpu", action="store_true", help="máy CPU (không xếp hàng GPU, không trừ quota GPU)")
     p.add_argument("--resume-from", help="kernel owner/slug có output/ của phiên trước (chạy tiếp sách dài)")
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("fetch", help="tải kết quả phiên tương tác từ dataset publish_dataset")

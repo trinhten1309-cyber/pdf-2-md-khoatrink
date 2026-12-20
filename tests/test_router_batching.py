@@ -102,3 +102,16 @@ def test_route_finds_image_only_pages_in_a_mixed_pdf(tmp_path):
     src.save(pdf)
     d = route(pdf)
     assert d.ocr_pages == [1] and not d.force_ocr and "lẫn" in d.reason
+
+
+def test_mineru_marks_low_confidence_ocr_lines():
+    from pdf2md.engines.mineru import content_list_to_markdown, low_confidence_spans
+
+    middle = {"pdf_info": [{"page_idx": 0, "para_blocks": [{"type": "text", "lines": [
+        {"spans": [{"type": "text", "content": "Revenue was $1,2O0 in 20X1", "score": 0.71}]},
+        {"spans": [{"type": "text", "content": "Fair value hierarchy", "score": 0.99}]}]}]}]}
+    low = low_confidence_spans(middle, 0.9)
+    assert low == {0: ["Revenue was $1,2O0 in 20X1"]}
+    items = [{"type": "text", "page_idx": 0, "text": "Fair value hierarchy Revenue was $1,2O0 in 20X1"}]
+    md, _ = content_list_to_markdown(items, 0, 0, low)
+    assert "==Revenue was $1,2O0 in 20X1==" in md and "==Fair value" not in md

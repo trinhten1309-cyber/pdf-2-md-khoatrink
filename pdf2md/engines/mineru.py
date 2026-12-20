@@ -38,7 +38,39 @@ def clean_table_html(body: str) -> str:
     return body
 
 
-def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[str, list[Block]]:
+def low_confidence_spans(middle: dict, below: float, offset: int = 0) -> dict[int, list[str]]:
+    """{trang: [dòng chữ OCR có điểm tin cậy < below]} từ `<stem>_middle.json` của MinerU (span OCR có
+    khoá "score"). Dòng chỉ có ký hiệu/1 ký tự bỏ qua."""
+    out: dict[int, list[str]] = {}
+
+    def walk(node, page):
+        if isinstance(node, dict):
+            score, content = node.get("score"), node.get("content")
+            if (isinstance(score, (int, float)) and isinstance(content, str) and node.get("type", "text") == "text"
+                    and score < below and len(re.sub(r"\W", "", content)) >= 2):
+                out.setdefault(page, []).append(content.strip())
+            for v in node.values():
+                walk(v, page)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, page)
+
+    for pg in middle.get("pdf_info", []):
+        page = int(pg.get("page_idx", 0)) + offset
+        walk([pg.get(k) for k in ("para_blocks", "preproc_blocks") if pg.get(k)][:1], page)
+    return out
+
+
+def mark_low_confidence(text: str, spans: list[str]) -> str:
+    """Tô `==…==` (highlight Obsidian) các dòng OCR kém tin cậy để người đọc soát lại số/chữ."""
+    for sp in spans:
+        if sp and sp in text and f"=={sp}==" not in text:
+            text = text.replace(sp, f"=={sp}==", 1)
+    return text
+
+
+def content_list_to_markdown(items: list[dict], first: int, last: int,
+                             low_conf: dict[int, list[str]] | None = None) -> tuple[str, list[Block]]:
     offset = _page_offset([int(it.get("page_idx", 0)) for it in items], first, last)
     parts: list[str] = []
     blocks: list[Block] = []
@@ -54,6 +86,8 @@ def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[
             text = (it.get("text") or "").strip()
             if not text:
                 continue
+            if low_conf and low_conf.get(page):
+                text = mark_low_confidence(text, low_conf[page])
             level = it.get("text_level")
             parts.append(("#" * int(level) + " " + text) if level else text)
         elif kind == "list":
@@ -88,10 +122,11 @@ def content_list_to_markdown(items: list[dict], first: int, last: int) -> tuple[
 @register("mineru")
 class MinerUEngine(Engine):
     """Tuỳ chọn: backend (mặc định pipeline), lang (mặc định en), formula/table (mặc định true),
-    extra_args. Với PDF có sẵn lớp chữ (slide) nên đặt formula: false: nhận dạng công thức bằng ảnh
+    low_confidence (mặc định 0.9: trang OCR tô ==…== dòng có điểm tin cậy thấp hơn; null = tắt), extra_args. Với PDF có sẵn lớp chữ (slide) nên đặt formula: false: nhận dạng công thức bằng ảnh
     đọc sai số liệu và biến dòng chấm điền đáp án thành công thức rác."""
 
     def run(self, pdf, first, last, out_dir, *, force_ocr, env, log_file):
+        self.options.setdefault("low_confidence", 0.9)
         with tempfile.TemporaryDirectory(prefix="mineru_", dir=out_dir.parent) as tmp:
             raw = Path(tmp)
             cmd = [
@@ -110,7 +145,16 @@ class MinerUEngine(Engine):
             if not lists:
                 raise EngineError(f"MinerU không tạo *_content_list.json trong {raw}")
             items = json.loads(lists[0].read_text(encoding="utf-8"))
-            md, blocks = content_list_to_markdown(items, first, last)
+            low = None
+            middles = sorted(raw.rglob("*_middle.json"))
+            if middles:
+                shutil.copy2(middles[0], out_dir / "middle.json")  # giữ điểm tin cậy OCR để soát sau
+                below = self.options.get("low_confidence")
+                if force_ocr and below:
+                    offset = _page_offset([int(it.get("page_idx", 0)) for it in items], first, last)
+                    low = low_confidence_spans(json.loads(middles[0].read_text(encoding="utf-8")), float(below),
+                                               offset)
+            md, blocks = content_list_to_markdown(items, first, last, low)
             images_dir = out_dir / "images"
             images_dir.mkdir(parents=True, exist_ok=True)
             src_images = lists[0].parent / "images"

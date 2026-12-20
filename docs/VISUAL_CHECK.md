@@ -67,3 +67,4 @@ Các đợt sau soát trên bản mới (sau figures5).
 | 165 | Bút toán Dr/Cr bị căn giữa trong ô Mermaid | Mỗi dòng Dr/Cr một dòng, căn trái, dưới tiêu đề ô |
 | 173 | Tiêu đề ô "Gain/Loss from disposal" bị tách khỏi bút toán của nó thành 2 nhánh | Tiêu đề + thân ô là một ô |
 | 178 | Công thức Cost model thành chuỗi Mermaid dọc, mất dấu = và − | Công thức một dòng; thanh xám = dấu |
+| 196 | Luồng 4 hàng (nhãn + giải thích) + dòng thời gian bị tóm thành bảng 3 dòng bịa "Category/Value", mất gần hết nội dung | Luồng hàng "**Nhãn** — giải thích" + ↓; dòng thời gian một dòng; độ phủ ≥ 80% |

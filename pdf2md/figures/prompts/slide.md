@@ -15,6 +15,11 @@ How to write each element:
   Two formulas on the page (e.g. cost model and revaluation model) → two separate lines, each with its own label.
 - Arrows / flows → "A → B" inside the bullets, only where an arrow is actually drawn. A row "cause ➡ result"
   becomes one line "cause → result" (keep rows as rows, do not turn them into columns).
+- A vertical flow of rows, each row = a label box + an explanation box, with arrows between rows → one
+  line per row in order, "**Label** — explanation" (bullets of the explanation box as sub-bullets), and
+  "↓" on its own line between rows only where an arrow is drawn. Never summarise or shorten the explanations.
+- A timeline (a line with dates and labels) → one line in left-to-right order, e.g.
+  "1 April 20X1 → July (**Suspension**) → 31 December 20X1".
 - Labels placed on a decorative shape (zigzag line, circle, puzzle, pencil, icons) with no arrows between them
   → a plain bullet list in reading order, with no arrows.
 - A column of separate items marked by dots, chevrons or a dashed side line (a list of points, criteria or

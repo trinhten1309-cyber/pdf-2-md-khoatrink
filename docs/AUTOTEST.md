@@ -72,8 +72,8 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
 - **Chế độ chạy hiện tại: kernel batch qua API** (người dùng yêu cầu quay lại 2026-12-20 vì phiên tương tác
   cũng phải xếp hàng). Bước hình cả sách: `khoatrink/pdf2md-sbr-gpu-figures` (88fc251) xong 12:45 UTC, 63 phút
   cho 830 hình → độ phủ 99,0%. Kiểm tra lại: VLM bịa bảng số / chép mẫu prompt (p1028, p1072) → thêm kiểm tra
-  số (91ba3fe). Đang chạy `khoatrink/pdf2md-sbr-gpu-figures2` (91ba3fe, `--resume-from
-  khoatrink/pdf2md-sbr-gpu-figures`), đẩy **13:14 UTC 2026-12-20**: chỉ xử lý lại hình không qua kiểm tra mới.
+  số (91ba3fe). Đang chạy `khoatrink/pdf2md-sbr-gpu-figures3` (b145a82; figures2 đã xoá khi còn queued vì p238 bị loại oan, `--resume-from
+  khoatrink/pdf2md-sbr-gpu-figures`), đẩy **13:23 UTC 2026-12-20**: chỉ xử lý lại hình không qua kiểm tra mới.
   Xong → `kaggle_ctl.py output --pattern '^(run|env|output/[^/]+$)'` (tải từng phần để tránh 429), chấm.
 - (Cách cũ, tạm không dùng) **Phiên tương tác** (hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
   Người dùng bấm chạy notebook theo `docs/KAGGLE_INTERACTIVE.md` (`RUN = "sample"` / `"full"`); kết quả tự lưu

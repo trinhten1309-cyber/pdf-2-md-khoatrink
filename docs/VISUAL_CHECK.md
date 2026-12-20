@@ -68,3 +68,4 @@ Các đợt sau soát trên bản mới (sau figures5).
 | 173 | Tiêu đề ô "Gain/Loss from disposal" bị tách khỏi bút toán của nó thành 2 nhánh | Tiêu đề + thân ô là một ô |
 | 178 | Công thức Cost model thành chuỗi Mermaid dọc, mất dấu = và − | Công thức một dòng; thanh xám = dấu |
 | 196 | Luồng 4 hàng (nhãn + giải thích) + dòng thời gian bị tóm thành bảng 3 dòng bịa "Category/Value", mất gần hết nội dung | Luồng hàng "**Nhãn** — giải thích" + ↓; dòng thời gian một dòng; độ phủ ≥ 80% |
+| 212 | 2 trường hợp (Finite/Infinite useful life) bị nối thành 1 chuỗi, nhãn nằm sai ô | Mũi tên có nhãn = trường hợp riêng: "**nhãn** → ô" |

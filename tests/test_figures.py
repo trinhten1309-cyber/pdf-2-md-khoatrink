@@ -400,3 +400,16 @@ def test_clean_html_drops_styling_keeps_spans():
             '</td><td colspan="1">x</td></tr></table>')
     assert clean_html(html) == ('<table><tr><td rowspan="4"><b>Initial cost of PPE</b></td>'
                                 '<td colspan="2">Purchase price<br/></td><td>x</td></tr></table>')
+
+
+def test_summary_that_drops_most_image_words_is_rejected():
+    from pdf2md.figures.convert import output_problem
+    ocr = ("The new office building is a qualifying asset Because it takes a substantial period of time to get "
+           "ready for its intended use An entity must capitalize borrowing costs That are directly attributable "
+           "to the production of a qualifying asset Three events or transactions Commencement Suspension July")
+    summary = ("<p>The new office building is a qualifying asset.</p><table><tr><th>Commencement</th>"
+               "<th>Suspension</th></tr><tr><td>1 April</td><td>July</td></tr></table>")
+    err = output_problem(summary, None, ocr)
+    assert err and "thiếu" in err
+    full = ocr.replace("Because", "— Because")
+    assert output_problem(full, None, ocr) is None

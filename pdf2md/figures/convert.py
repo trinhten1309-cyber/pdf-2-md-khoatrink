@@ -330,10 +330,33 @@ def invented_words(output: str, reference: str) -> list[str]:
     return sorted(out)
 
 
-def output_problem(code: str, ref_text: str | None) -> str | None:
-    """Lỗi nội dung không phụ thuộc định dạng: chép mẫu trong prompt, hoặc số không có trong hình/trang."""
+MIN_IMAGE_COVERAGE = 0.6
+_OCR_WORD_RE = re.compile(r"[A-Za-zÀ-ỹ]{4,}")
+
+
+def missing_image_words(code: str, image_text: str | None, min_words: int = 12) -> tuple[float, list[str]] | None:
+    """Tỉ lệ chữ OCR của hình (từ ≥ 4 chữ cái) có mặt trong câu trả lời, và các từ thiếu. None nếu hình ít
+    chữ. So khớp chuỗi con trên câu trả lời đã bỏ khoảng trắng vì OCR hay dính chữ. Lượt SBR p196: luồng 4
+    hàng + dòng thời gian bị "chart" tóm thành bảng 3 dòng, mất gần hết chữ mà không bị loại."""
+    if not image_text:
+        return None
+    words = {w.lower() for w in _OCR_WORD_RE.findall(image_text)} - _IGNORE_TOKENS
+    if len(words) < min_words:
+        return None
+    out = re.sub(r"[^a-zà-ỹ]", "", re.sub(r"<[^>]+>", " ", _strip_styling(code)).lower())
+    missing = sorted(w for w in words if w not in out)
+    return 1 - len(missing) / len(words), missing
+
+
+def output_problem(code: str, ref_text: str | None, image_text: str | None = None) -> str | None:
+    """Lỗi nội dung không phụ thuộc định dạng: chép mẫu trong prompt, số/chữ không có trong hình/trang,
+    hoặc bỏ sót nhiều chữ của hình."""
     if _PLACEHOLDER_RE.search(code):
         return "câu trả lời chép nguyên mẫu trong prompt (vd 'One-sentence summary'), không phải nội dung hình"
+    cov = missing_image_words(code, image_text)
+    if cov and cov[0] < MIN_IMAGE_COVERAGE:
+        return (f"thiếu {1 - cov[0]:.0%} chữ của hình, vd: {', '.join(cov[1][:12])} — chép đủ mọi chữ trong hình, "
+                "không tóm tắt")
     if ref_text:
         inv = invented_numbers(code, ref_text)
         if inv:
@@ -347,7 +370,7 @@ def output_problem(code: str, ref_text: str | None) -> str | None:
 
 def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int,
                        res: FigureResult, image_words: int | None = None,
-                       ref_text: str | None = None) -> None:
+                       ref_text: str | None = None, image_text: str | None = None) -> None:
     """3b–3d: gọi VLM theo prompt của loại hình, kiểm tra, thử lại khi lỗi."""
     label = fig.printed_page or f"PDF {fig.page + 1}"
     original = prompts.render(kind, page=label, context_before=fig.context_before,
@@ -368,7 +391,7 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
             # Hình gần như không có chữ mà câu trả lời rất dài: VLM chép phần văn bản xung quanh.
             ok, err = False, "hình gần như không có chữ nhưng câu trả lời dài: không chép văn bản xung quanh"
         if ok:
-            problem = output_problem(code, ref_text)
+            problem = output_problem(code, ref_text, image_text)
             if problem:
                 ok, err = False, problem
                 res.signals.setdefault("validators", []).append("grounding")
@@ -378,13 +401,13 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
         res.errors.append(f"lần {attempt + 1} ({fmt}): {err}")
         prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
     if kind in (DIAGRAM, CHART) and (image_words or 0) >= 5 and transcribe_text(vlm, image, fig, label, res,
-                                                                                image_words, ref_text):
+                                                                                image_words, ref_text, image_text):
         return
     res.status = FAILED  # 3d: vẫn lỗi thì GIỮ ẢNH
 
 
 def transcribe_text(vlm, image: str, fig: Figure, label: str, res: FigureResult, image_words: int | None,
-                    ref_text: str | None) -> bool:
+                    ref_text: str | None, image_text: str | None = None) -> bool:
     """Phương án cuối cho sơ đồ có chữ mà không chuyển được: chép chữ thành callout để không mất chữ
     (lượt SBR cả sách: 11 sơ đồ Mermaid sai cú pháp → giữ ảnh, mất cả đoạn chữ, vd p802 độ phủ 11%)."""
     res.attempts += 1
@@ -395,7 +418,7 @@ def transcribe_text(vlm, image: str, fig: Figure, label: str, res: FigureResult,
     ok, err, method = validate("callout", code, "callout")
     res.signals.setdefault("validators", []).append(method)
     if ok:
-        err = output_problem(code, ref_text) or ""
+        err = output_problem(code, ref_text, image_text) or ""
         ok = not err
     if ok:
         res.status, res.output, res.format = CONVERTED, code, "callout"
@@ -472,7 +495,8 @@ def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
         res.errors.append("hình không có chữ: giữ ảnh gốc")
     else:
         convert_structured(get_vlm(), image, fig, res.kind, int(fcfg.get("max_retries", 1)), res,
-                           image_words=words, ref_text=grounding_text(image_text, fig, page_texts))
+                           image_words=words, ref_text=grounding_text(image_text, fig, page_texts),
+                           image_text=image_text)
     return res
 
 
@@ -496,7 +520,7 @@ def cached_has_problem(fig: Figure, res: FigureResult, output_dir: Path, word_co
             image_text = word_counter.text(str(output_dir / fig.image))
         except Exception:  # noqa: BLE001
             image_text = None
-    return output_problem(res.output, grounding_text(image_text, fig, page_texts))
+    return output_problem(res.output, grounding_text(image_text, fig, page_texts), image_text)
 
 
 def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg: dict,

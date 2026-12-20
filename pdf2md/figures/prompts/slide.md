@@ -18,6 +18,10 @@ How to write each element:
 - A vertical flow of rows, each row = a label box + an explanation box, with arrows between rows → one
   line per row in order, "**Label** — explanation" (bullets of the explanation box as sub-bullets), and
   "↓" on its own line between rows only where an arrow is drawn. Never summarise or shorten the explanations.
+- Arrow shapes that carry a label and point (left, right, up…) to a box are separate CASES, not a chain:
+  one line per arrow, "**label** → text of the box it points to", e.g.
+  "- **Finite useful life** → **must be** amortized on a systematic basis over that life." Never chain the
+  cases one after another and never put a box before its own label.
 - A timeline (a line with dates and labels) → one line in left-to-right order, e.g.
   "1 April 20X1 → July (**Suspension**) → 31 December 20X1".
 - Labels placed on a decorative shape (zigzag line, circle, puzzle, pencil, icons) with no arrows between them

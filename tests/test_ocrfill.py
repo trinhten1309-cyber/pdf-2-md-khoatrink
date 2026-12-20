@@ -178,3 +178,24 @@ def test_fill_page_joins_lowercase_tail_to_unfinished_paragraph():
              {"text": "should be capitalized, with an equivalent liability set up.", "score": 0.95}]
     out, added = fill_page(md, lines)
     assert out.endswith("of these costs should be capitalized, with an equivalent liability set up.")
+
+
+def test_mark_bullets_and_split_bullets():
+    import cv2
+    import numpy as np
+
+    from pdf2md.ocrfill import mark_bullets, split_bullets
+
+    img = np.full((200, 600, 3), 255, np.uint8)
+    lines = []
+    for i, t in enumerate(["What is significant influence?", "What is the presumption re-voting rights?"]):
+        y = 20 + i * 40
+        cv2.circle(img, (60, y + 12), 3, (0, 0, 0), -1)
+        cv2.putText(img, "x", (80, y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2)
+        lines.append({"text": t, "bbox": (80, y, 400, y + 24)})
+    lines.append({"text": "plain line here", "bbox": (80, 120, 400, 144)})
+    mark_bullets(img, lines)
+    assert [bool(ln.get("bullet")) for ln in lines] == [True, True, False]
+    md = "Intro: What is significant influence? What is the presumption re-voting rights?"
+    assert split_bullets(md, lines) == ("Intro:\n\n- What is significant influence?\n"
+                                        "- What is the presumption re-voting rights?")

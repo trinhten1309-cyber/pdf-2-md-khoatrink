@@ -218,6 +218,60 @@ def drop_unconfirmed_low(md: str, lines: list[dict], counts: dict[str, int]) -> 
     return out, dropped
 
 
+def mark_bullets(img, lines: list[dict]) -> None:
+    """Đánh dấu "bullet": True cho dòng có chấm tròn nhỏ ngay bên trái (dấu "•" mà OCR không đọc)."""
+    import cv2
+    import numpy as np
+
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY) if img.ndim == 3 else img
+    for ln in lines:
+        x0, y0, x1, y1 = (int(v) for v in ln["bbox"])
+        h = y1 - y0
+        left = max(0, x0 - 3 * h)
+        area = gray[y0:y1, left:max(left, x0 - 2)]
+        if area.size == 0 or h < 8:
+            continue
+        n, _, st, _ = cv2.connectedComponentsWithStats((area < 140).astype(np.uint8))
+        comps = [s for s in st[1:] if s[4] >= 4]
+        if not comps:
+            continue
+        x, y, w, hh, a = max(comps, key=lambda s: s[0] + s[2])  # cụm sát chữ nhất
+        cy = (y + hh / 2) / h
+        if 3 <= w <= 0.45 * h and 3 <= hh <= 0.45 * h and 0.6 <= w / hh <= 1.6 and a >= 0.5 * w * hh \
+                and 0.25 <= cy <= 0.75 and area.shape[1] - (x + w) <= 2 * h:
+            ln["bullet"] = True
+
+
+def split_bullets(md: str, lines: list[dict]) -> str:
+    """Đoạn mà engine gộp các ý gạch đầu dòng thành một (p1058): tách lại thành danh sách "- …" theo các dòng
+    OCR có chấm đầu dòng. Cần ít nhất 2 ý khớp trong cùng một đoạn."""
+    keys = [_norm(ln["text"])[:14] for ln in lines if ln.get("bullet")]
+    keys = [k for k in keys if len(k) >= 6]
+    if len(keys) < 2:
+        return md
+    out = []
+    for para in md.split("\n\n"):
+        s = para.strip()
+        if not s or s.startswith(("#", "<", "|", "!", ">", "-", "*")) or "\n" in s:
+            out.append(para)
+            continue
+        words = s.split(" ")
+        tails = ["".join(_norm(w) for w in words[i:i + 8]) for i in range(len(words))]
+        cuts, start = [], 0
+        for k in keys:
+            i = next((i for i in range(start, len(words)) if tails[i].startswith(k)), None)
+            if i is not None:
+                cuts.append(i)
+                start = i + 1
+        if len(cuts) < 2:
+            out.append(para)
+            continue
+        parts = [" ".join(words[:cuts[0]])] if cuts[0] else []
+        items = [" ".join(words[a:b]) for a, b in zip(cuts, cuts[1:] + [len(words)])]
+        out.append("\n\n".join(parts + ["\n".join(f"- {t}" for t in items)]))
+    return "\n\n".join(out)
+
+
 class PageOCR:
     """OCR cả trang PDF bằng RapidOCR; trả dòng theo thứ tự đọc, dòng trong dải header/footer có "edge": True."""
 
@@ -246,6 +300,7 @@ class PageOCR:
             edge = not (self.band[0] * h <= min(ys) and max(ys) <= self.band[1] * h)
             out.append({"text": text, "score": float(score), "edge": edge, "y": min(ys), "x": min(xs),
                         "h": max(ys) - min(ys), "bbox": (min(xs), min(ys), max(xs), max(ys))})
+        mark_bullets(img, out)
         # thứ tự đọc: theo hàng (gom các dòng cao gần bằng nhau), rồi trái → phải
         out.sort(key=lambda r: (round(r["y"] / max(r["h"], 1)), r["x"]))
         return out

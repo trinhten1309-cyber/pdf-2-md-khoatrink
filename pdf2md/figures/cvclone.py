@@ -205,9 +205,14 @@ def clone_scan_page(img, lines: list[dict], min_boxes: int = 3, headings: set[st
     def key(s: str) -> str:
         return re.sub(r"[^a-z0-9]", "", s.lower())
 
-    heads = [ln for ln in lines if headings and key(ln["text"]) in headings]
+    shapes = trace_shapes(img, [ln["bbox"] for ln in lines])
+    h, w = img.shape[:2]
+    cells = [b for a, _, b in shapes
+             if 0.1 * w <= b[2] - b[0] < 0.45 * w and b[3] - b[1] <= 0.3 * h and a >= 0.7 * (b[2] - b[0]) * (b[3] - b[1])]
+    # nhãn ô sơ đồ mà MinerU coi là tiêu đề ("#### 1 Operating") vẫn là chữ của sơ đồ, không phải tiêu đề trang
+    heads = [ln for ln in lines if headings and key(ln["text"]) in headings
+             and not any(_center_in(ln["bbox"], b) for b in cells)]
     lines = [ln for ln in lines if ln not in heads]
-    shapes = trace_shapes(img, [ln["bbox"] for ln in lines + heads])
     region = diagram_region(img, lines, shapes, min_boxes, stop=[ln["bbox"] for ln in heads])
     if region is None:
         return None

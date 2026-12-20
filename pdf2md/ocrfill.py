@@ -75,10 +75,20 @@ def fill_page(md: str, lines: list[dict], min_chars: int = 12, low_below: float 
     if not added:
         return md, []
     out: list[str] = []
+
+    def put(chunks: list[str]) -> None:
+        for t in chunks:  # nửa sau của câu đoạn trước (p160 "…of these costs" + "should be capitalized…")
+            prev = out[-1].rstrip() if out else ""
+            if (t.lstrip("=")[:1].islower() and prev and prev[-1] not in ".!?:;"
+                    and not prev.lstrip().startswith(("#", "<", "|", "!", ">"))):
+                out[-1] = prev + " " + t
+            else:
+                out.append(t)
+
     for i, p in enumerate(paras):
-        out += before.get(i, [])
+        put(before.get(i, []))
         out.append(lead[i] + " " + p.lstrip() if i in lead else p)
-    out += before.get(len(paras), [])
+    put(before.get(len(paras), []))
     return "\n\n".join(out), added
 
 
@@ -144,6 +154,68 @@ def unglue_words(md: str, pairs: set[tuple[str, str]]) -> str:
             continue
         out.append("".join(p if _TAG.fullmatch(p) else _TOKEN.sub(fix, p) for p in _TAG.split(line)))
     return "\n".join(out)
+
+
+def _edge_sig(text: str) -> str:
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+def settle_edges(cache: dict[str, list[dict]]) -> set[str]:
+    """Dải mép trang chỉ là header/footer khi chữ ở đó lặp lại giữa các trang. Dòng ở mép DƯỚI không lặp (và
+    không phải số trang) là nội dung sát mép (p160 "should be capitalized…"): bỏ cờ "edge". Trả tập chữ chạy ở
+    mép TRÊN lặp trên nhiều trang ("Your Notes", tên chương) để xoá khỏi Markdown nếu engine đã chép vào."""
+    from collections import Counter
+
+    top: Counter = Counter()
+    bottom: Counter = Counter()
+    for lines in cache.values():
+        h = max((ln["bbox"][3] for ln in lines), default=0)
+        for ln in lines:
+            if ln.get("edge") and (sig := _edge_sig(ln["text"])):
+                (top if ln["bbox"][1] < h / 2 else bottom)[sig] += 1
+    n = len(cache)
+    for lines in cache.values():
+        h = max((ln["bbox"][3] for ln in lines), default=0)
+        for ln in lines:
+            sig = _edge_sig(ln["text"])
+            if ln.get("edge") and ln["bbox"][1] >= h / 2 and sig and bottom[sig] < 2 and len(ln["text"]) >= 12:
+                ln["edge"] = False
+    return {s for s, c in top.items() if c >= max(2, 0.3 * n) and len(s) >= 3}
+
+
+def drop_running_heads(md: str, running: set[str], first: int = 3, max_words: int = 6) -> tuple[str, list[str]]:
+    """Xoá dòng đầu trang mà engine chép từ header chạy (tiêu đề "#### Your Notes" ở lề)."""
+    lines = md.split("\n")
+    seen, dropped = 0, []
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if not s or s.startswith("<!--"):
+            continue
+        seen += 1
+        if seen > first:
+            break
+        text = re.sub(r"^#+\s*", "", s)
+        if len(text.split()) <= max_words and _edge_sig(text) in running:
+            dropped.append(s)
+            lines[i] = ""
+    return "\n".join(lines), dropped
+
+
+def drop_unconfirmed_low(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[str, list[str]]:
+    """Xoá đoạn engine đánh dấu kém tin cậy (`==…==`) khi không từ nào của nó có trong OCR phụ của trang lẫn chỗ
+    khác trong sách — chữ rác đọc từ vệt mờ/dòng in đậm (p160 "==l alzabil==", dòng thật đã được chèn lại)."""
+    seen = {w for ln in lines for w in re.findall(r"[a-z]+", ln["text"].lower())}
+    dropped: list[str] = []
+
+    def fix(m: re.Match) -> str:
+        words = re.findall(r"[a-z]+", m.group(1).lower())
+        if words and not any(w in seen or counts.get(w, 0) > 1 for w in words):
+            dropped.append(m.group(0))
+            return ""
+        return m.group(0)
+
+    out = re.sub(r" ?==([^=\n]+)==", fix, md)
+    return out, dropped
 
 
 class PageOCR:
@@ -221,10 +293,13 @@ def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
 
     text = re.sub(r"<!--.*?-->|<[^>]+>", " ", text)
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!$|])", r"\1", text)  # bỏ dấu thoát Markdown: \$50 → $50
+    # chữ engine kém tin cậy (==…==) không dùng để thay ("orrebate (*)" không thành "rebat")
+    text = re.sub(r"==[^=\n]+==", " \x00 ", text)
     words = re.sub(r"(?m)^#+\s|==", " ", text).split()
     norms = [_norm(w) for w in words]
     edge = re.compile(r"^[(\[\"']+|[.,;:!?)\]\"']+$")
     known = {edge.sub("", w) for w in words}
+    known_low = {w.lower() for w in known}
     for ln in lines:
         target = _norm(ln["text"])
         if len(target) < 4:
@@ -232,6 +307,8 @@ def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
         toks = [edge.sub("", t) for t in ln["text"].split()]
         if len(toks) >= 2 and all(t in known for t in toks if t):
             continue  # mọi từ (đúng hoa/thường) đã có trong chữ trang: dòng RapidOCR đã đúng
+        # từ OCR đã gặp trong trang phải còn trong đoạn thay ("… orrebate (*)" không thành "… rebat" mất "(*)")
+        keep = {t.lower() for t in toks if t and t.lower() in known_low}
         need = min_ratio if len(target) >= 15 else 0.9  # nhãn ngắn: "Operating" không được thành "operations"
         best = (need, -1.0, None)
         n_guess = max(1, len(ln["text"].split()))
@@ -249,6 +326,8 @@ def snap_to_text(lines: list[dict], text: str, min_ratio: float = 0.75) -> None:
                 if r < best[0]:
                     continue
                 raw = " ".join(words[i:i + n])
+                if "\x00" in raw or not keep <= {edge.sub("", w).lower() for w in words[i:i + n]}:
+                    continue
                 tie = SequenceMatcher(None, ln["text"], raw, autojunk=False).ratio()
                 if (r, tie) > best[:2]:
                     best = (r, tie, raw)
@@ -424,6 +503,8 @@ def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[st
             if j1 >= j2 or j2 - j1 > limit:
                 continue
             old, rep = words[i1:i2], ocr_words[j1:j2]
+            if "".join(old) == "".join(rep) and len(rep) <= len(old):
+                continue  # chỉ khác dấu cách mà OCR phụ lại dính chữ hơn ("(eg, legal" → "(eg,legal"): giữ MinerU
             alpha_old = [w for w in old if re.search(r"[A-Za-z]", w)]
             if not alpha_old or not all(odd(w) for w in alpha_old):
                 continue

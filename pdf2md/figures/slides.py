@@ -96,8 +96,10 @@ def ocr_coverage(code: str, ocr_text: str) -> tuple[float | None, list[str]]:
     return 1 - len(missing) / len(toks), missing
 
 
-def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage: float = 0.8) -> str | None:
-    """Lý do không dùng được bản chép lại; None nếu đạt."""
+def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage: float = 0.8,
+                  extra_ref: str = "") -> str | None:
+    """Lý do không dùng được bản chép lại; None nếu đạt. `extra_ref`: chữ khác của trang (header/footer OCR) —
+    không bắt buộc phải chép nhưng chép thì không tính là bịa."""
     if not code.strip():
         return "câu trả lời rỗng"
     if "```mermaid" in code or code.lstrip().startswith(("flowchart", "graph ")):
@@ -120,7 +122,7 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
         lost = sorted(n for n in nums(ocr_text) - nums(code) if len(n) >= 2)
         if lost:  # số liệu là phần không được mất (p594: bản chép bỏ "148")
             return f"thiếu số có trong ảnh trang: {', '.join(lost[:15])}"
-    reference = page_text + "\n" + (ocr_text or "")
+    reference = page_text + "\n" + (ocr_text or "") + "\n" + extra_ref
     nums = invented_numbers(code, reference)
     if nums:
         return f"có số không có trong trang: {', '.join(nums[:10])}"
@@ -131,7 +133,7 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
 
 
 def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: str, max_retries: int,
-                  min_coverage: float) -> dict:
+                  min_coverage: float, extra_ref: str = "") -> dict:
     original = prompts.render("slide", page=label, page_text=page_text[:6000])
     prompt = original
     res: dict = {"status": "failed", "errors": [], "attempts": 0}
@@ -140,7 +142,7 @@ def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: 
         answer = vlm.ask(image, prompt, max_new_tokens=4096)
         _lang, code = extract_code(answer)
         code = clean_html(code)
-        err = slide_problem(code, page_text, ocr_text, min_coverage)
+        err = slide_problem(code, page_text, ocr_text, min_coverage, extra_ref)
         if err is None:
             res.update(status="converted", output=code.strip())
             return res
@@ -185,12 +187,13 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
         t_page = time.time()
         try:
             page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rel, float(scfg.get("scale", 2.0)))
-            ocr = scan_lines.get(str(idx))
-            ocr = " ".join(ln["text"] for ln in ocr if not ln.get("edge")) if ocr else None
+            lines = scan_lines.get(str(idx)) or []
+            ocr = " ".join(ln["text"] for ln in lines if not ln.get("edge")) if lines else None
+            extra = " ".join(ln["text"] for ln in lines if ln.get("edge"))
             if ocr is None and word_counter is not None:
                 ocr = word_counter.text(str(output_dir / rel))
             res = convert_slide(get_vlm(), str(output_dir / rel), page_text, ocr, f"PDF {idx + 1}",
-                                int(scfg.get("max_retries", 1)), float(scfg.get("min_coverage", 0.8)))
+                                int(scfg.get("max_retries", 1)), float(scfg.get("min_coverage", 0.8)), extra)
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách; không lưu → lần sau thử lại
             print(f"  lỗi slide trang {idx + 1}: {exc!r}", flush=True)
             continue

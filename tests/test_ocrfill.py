@@ -112,3 +112,69 @@ def test_restore_heading_numbers_from_the_second_ocr():
     assert "## 1. The definition of fair value" in out
     assert "## 3. Statement of profit or loss and other income" in out
     assert out.endswith("\n\nText")
+
+
+def test_settle_edges_keeps_unrepeated_bottom_lines_and_finds_running_heads():
+    from pdf2md.ocrfill import settle_edges
+
+    def ln(text, y, edge):
+        return {"text": text, "edge": edge, "bbox": (0, y, 100, y + 20)}
+
+    cache = {
+        "0": [ln("Your Notes", 10, True), ln("body", 400, False), ln("should be capitalized, with a liability.", 780, True)],
+        "1": [ln("YourNotes", 10, True), ln("body", 400, False), ln("12", 780, True)],
+        "2": [ln("Your Notes", 10, True), ln("body", 400, False), ln("12", 780, True)],
+    }
+    running = settle_edges(cache)
+    assert "yournotes" in running
+    assert cache["0"][2]["edge"] is False  # nội dung sát mép dưới
+    assert cache["1"][2]["edge"] is True  # số trang lặp
+
+
+def test_drop_running_heads_only_near_page_top():
+    from pdf2md.ocrfill import drop_running_heads
+
+    md = "#### Your Notes\n\n# Title\n\nText\n\nmore\n\nYour Notes"
+    out, dropped = drop_running_heads(md, {"yournotes"})
+    assert dropped == ["#### Your Notes"]
+    assert out.rstrip().endswith("Your Notes") and "####" not in out
+
+
+def test_drop_unconfirmed_low_keeps_ocr_confirmed_spans():
+    from pdf2md.ocrfill import drop_unconfirmed_low
+
+    md = "of these costs ==l alzabil==\n\nWhen pricing an asset ==ora==, more ==pricing data=="
+    lines = [{"text": "of these costs"}, {"text": "pricing data"}]
+    out, dropped = drop_unconfirmed_low(md, lines, {"ora": 0, "costs": 5})
+    assert dropped == [" ==l alzabil==", " ==ora=="]
+    assert "==pricing data==" in out and "alzabil" not in out
+
+
+def test_repair_words_ignores_spacing_only_differences():
+    from pdf2md.ocrfill import repair_words
+
+    md = "professional fees (eg, legal costs and architects' fees)."
+    lines = [{"text": "professional fees (eg,legal costs and architects' fees)."}]
+    out, fixes = repair_words(md, lines, {"eg": 1, "legal": 1, "professional": 3, "fees": 3})
+    assert out == md and not fixes
+
+
+def test_snap_keeps_words_the_page_already_has():
+    from pdf2md.ocrfill import snap_to_text
+
+    text = "The initial cost of a tangible asset. Measurement of PPE. ==Purchase price less any trade discount rebat== (\\*) note. IAS 40 and the fair value"
+    lines = [{"text": "Initial cost of PPE"}, {"text": "Purchase price less any trade discount orrebate (*)"},
+             {"text": "IAs 40 and the fair value"}]
+    snap_to_text(lines, text)
+    assert [ln["text"] for ln in lines] == ["Initial cost of PPE", "Purchase price less any trade discount orrebate (*)",
+                                            "IAS 40 and the fair value"]
+
+
+def test_fill_page_joins_lowercase_tail_to_unfinished_paragraph():
+    from pdf2md.ocrfill import fill_page
+
+    md = "Note:\n\n(**) Dismantling and restoring costs - the present value (PV) of these costs"
+    lines = [{"text": "(**) Dismantling and restoring costs - the present value (PV) of these costs", "score": 0.95},
+             {"text": "should be capitalized, with an equivalent liability set up.", "score": 0.95}]
+    out, added = fill_page(md, lines)
+    assert out.endswith("of these costs should be capitalized, with an equivalent liability set up.")

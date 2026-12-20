@@ -64,8 +64,8 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     todo = [p for p in pages if p.index in ocr_pages]
     if not todo:
         return
-    from .ocrfill import (PageOCR, bigrams, fill_page, heading_levels, repair_words, restore_heading_numbers,
-                          unglue_badges, unglue_words, word_counts)
+    from .ocrfill import (PageOCR, bigrams, drop_running_heads, drop_unconfirmed_low, fill_page, heading_levels,
+                          repair_words, restore_heading_numbers, settle_edges, unglue_badges, unglue_words, word_counts)
 
     src = work_dir / "scan_clean.pdf"
     src = src if src.exists() else Path(cfg.get("input_pdf") or "")
@@ -83,6 +83,10 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     if not cache:
         return
     rows = []
+    running = settle_edges(cache)
+    for p in todo:
+        p.text, dropped = drop_running_heads(p.text, running)
+        rows += [f"{p.index + 1}\txoá\t{a}\n" for a in dropped]
     counts = word_counts("\n".join(p.text for p in pages))
     levels = heading_levels("\n".join(p.text for p in pages))
     for p in todo:
@@ -90,6 +94,8 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         p.text = restore_heading_numbers(p.text, body, levels)
         p.text, fixed = repair_words(p.text, body, counts)
         p.text, added = fill_page(p.text, body)
+        p.text, junk = drop_unconfirmed_low(p.text, body, counts)
+        rows += [f"{p.index + 1}\txoá\t{a}\n" for a in junk]
         p.text = unglue_words(p.text, pairs)
         rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]
         rows += [f"{p.index + 1}\tthêm\t{a}\n" for a in added]

@@ -67,8 +67,9 @@ def test_clone_scan_page_finds_box_diagram_and_keeps_headings_out():
         cv2.rectangle(img, (500, y), (840, y + 80), (220, 220, 220), -1)
         lines += [{"bbox": (100, y + 25, 300, y + 55), "text": f"Left {r}"},
                   {"bbox": (540, y + 25, 760, y + 55), "text": f"Right {r}"}]
-    r = clone_scan_page(img, lines, headings={"2warranties"})
+    r = clone_scan_page(img, lines, headings={"2warranties", "left0"})
     assert r is not None and r["region"][1] > 150
     assert ">Left 0<" in r["html"] and ">Right 2<" in r["html"] and "Warranties" not in r["html"]
+    # "Left 0" là nhãn ô mà engine coi là tiêu đề ("#### 1 Operating", p869): vẫn ở trong sơ đồ
     plain = np.full((800, 1200, 3), 255, np.uint8)
     assert clone_scan_page(plain, [{"bbox": (60, 200, 800, 230), "text": "Just a paragraph of text"}]) is None

@@ -70,9 +70,11 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
   830 hình chờ xử lý. Đã đưa lên dataset riêng tư `khoatrink/pdf2md-out-sbr` (10:15 UTC) → bước tiếp theo:
   người dùng chạy phiên GPU `RUN = "full"` (resume bỏ qua OCR, chỉ làm hình + dựng lại sách).
 - **Chế độ chạy hiện tại: kernel batch qua API** (người dùng yêu cầu quay lại 2026-12-20 vì phiên tương tác
-  cũng phải xếp hàng). Bước hình cả sách: kernel GPU `khoatrink/pdf2md-sbr-gpu-figures` (88fc251,
-  `--resume-from khoatrink/pdf2md-sbr-cpu-full`), đẩy **11:29 UTC 2026-12-20**, chờ lâu thì cứ chờ (người dùng
-  chấp nhận); vẫn áp dụng "Xử lý khi kernel kẹt" để kiểm tra lỗi 2 phiên GPU. Xong → `output` kernel, chấm.
+  cũng phải xếp hàng). Bước hình cả sách: `khoatrink/pdf2md-sbr-gpu-figures` (88fc251) xong 12:45 UTC, 63 phút
+  cho 830 hình → độ phủ 99,0%. Kiểm tra lại: VLM bịa bảng số / chép mẫu prompt (p1028, p1072) → thêm kiểm tra
+  số (91ba3fe). Đang chạy `khoatrink/pdf2md-sbr-gpu-figures2` (91ba3fe, `--resume-from
+  khoatrink/pdf2md-sbr-gpu-figures`), đẩy **13:14 UTC 2026-12-20**: chỉ xử lý lại hình không qua kiểm tra mới.
+  Xong → `kaggle_ctl.py output --pattern '^(run|env|output/[^/]+$)'` (tải từng phần để tránh 429), chấm.
 - (Cách cũ, tạm không dùng) **Phiên tương tác** (hàng đợi GPU của kernel batch qua API kẹt > 9 giờ).
   Người dùng bấm chạy notebook theo `docs/KAGGLE_INTERACTIVE.md` (`RUN = "sample"` / `"full"`); kết quả tự lưu
   lên dataset riêng tư `khoatrink/pdf2md-out-sample` / `khoatrink/pdf2md-out-sbr`. Mỗi lần thức dậy: xem
@@ -104,3 +106,4 @@ Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 gi
 | MinerU 3 | 2026-12-19→20 | c15b135 | Kẹt `queued` > 9 giờ. Nguyên nhân: lượt gốc (19:21 UTC) và lượt đẩy lại (01:00 UTC) đều chờ GPU, đủ 2 phiên GPU tối đa; API không huỷ được. Người dùng đã huỷ Version 4 trên web (03:5x UTC); bản 5 vẫn chờ | Thêm mục "Xử lý khi kernel kẹt" (≥ 3 giờ → tìm nguyên nhân, báo người dùng nếu cần) |
 | CPU 1 | 2026-12-20 | 20b6c45 | Mẫu, chỉ phần chữ, máy CPU: 476 s (cài 135 s, MinerU 326 s). Độ phủ 97,3%, 2 số lạ (p748 "1.0", p311 "37" như trước); p5 46% vì chữ nằm trong sơ đồ (bước hình tắt) | Thêm `run --cpu`; chạy cả sách phần chữ trên CPU |
 | CPU cả sách | 2026-12-20 | 88fc251 | 1404 trang, 29/29 batch, 12 138 s (MinerU ~8,6 s/trang). Độ phủ 96,8%, 115 số lạ / 173 trang cần soát; trang thấp nhất (p380 0%, p1343 8%…) là sơ đồ/hình có chữ (bước hình tắt); p850 "số lạ" là số trong bảng mà lớp chữ PDF không có (OCR đọc đúng) | Đưa output lên `khoatrink/pdf2md-out-sbr`; chờ phiên GPU chạy bước hình |
+| GPU hình cả sách | 2026-12-20 | 88fc251 | 63 phút, 830 hình: 589 trang trí giữ ảnh, 163 chuyển (144 sơ đồ, 10 biểu đồ, 5 callout, 4 bảng), 9 ảnh mô tả, 69 giữ ảnh/lỗi. Độ phủ 96,8% → 99,0%. Lỗi: p1028, p1072 VLM chép mẫu 'One-sentence summary' + bảng số bịa (hình quạt 01/02/03); 'số lạ' của fidelity phần lớn là mã màu Mermaid (#333, #00796b) | Kiểm tra số theo OCR hình + lớp chữ trang, kiểm tra lại kết quả đã lưu, bỏ mẫu trong prompt chart, fidelity bỏ style; `output` chịu 429 |

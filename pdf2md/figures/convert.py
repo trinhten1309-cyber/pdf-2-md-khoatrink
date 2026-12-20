@@ -26,7 +26,8 @@ from .vlm import extract_code
 
 LANG_TO_FORMAT = {"html": "html", "mermaid": "mermaid", "latex": "latex", "tex": "latex",
                   "math": "latex", "markdown": "callout", "md": "callout"}
-MAX_CONSECUTIVE_ERRORS = 5  # lỗi bất ngờ liên tiếp: nhiều khả năng lỗi môi trường, dừng lại
+MAX_CONSECUTIVE_ERRORS = 5
+MAX_INVENTED_WORDS = 2  # từ 2 từ không có trong hình/trang trở lên → coi là bịa (thử lại, rồi giữ ảnh/chép chữ)  # lỗi bất ngờ liên tiếp: nhiều khả năng lỗi môi trường, dừng lại
 
 
 class VLMLoadError(RuntimeError):
@@ -269,6 +270,48 @@ def classify_by_size(image: str, fig: Figure, fcfg: dict, page_texts: PageTexts 
     return None, info
 
 
+_WORD_RE = re.compile(r"[A-Za-zÀ-ỹ]{4,}")
+# Từ khoá cú pháp Mermaid/HTML/callout, không phải nội dung hình.
+_SYNTAX_WORDS = {"flowchart", "graph", "subgraph", "classdef", "class", "style", "linkstyle", "direction",
+                 "fill", "stroke", "width", "color", "dasharray", "circle", "note", "abstract", "example",
+                 "important", "info", "tip", "quote", "table", "thead", "tbody", "colspan", "rowspan", "align",
+                 "center", "left", "right", "middle", "bold", "font", "weight", "solid", "dashed", "none",
+                 "shape", "rect", "round", "rounded", "diamond", "sequencediagram", "mindmap", "root",
+                 "pie", "title", "timeline", "quadrantchart", "block", "columns", "space"}
+
+
+_MERMAID_TEXT_RE = re.compile(r'"([^"]*)"|\|([^|]*)\||\[([^\]"]*)\]|\(([^)"]*)\)|\{([^}"]*)\}')
+
+
+def _content_text(code: str) -> str:
+    """Phần chữ người đọc thấy: nhãn Mermaid (không tính id nút "hasJointControl", từ khoá), ô bảng HTML;
+    bỏ câu tóm tắt <p>…</p> của biểu đồ (lời diễn giải theo yêu cầu prompt, không phải chữ chép từ hình)."""
+    code = _strip_styling(code)
+    first = code.lstrip().split("\n", 1)[0].strip()
+    if first.startswith(MERMAID_TYPES):
+        code = " ".join(" ".join(g for g in m.groups() if g) for m in _MERMAID_TEXT_RE.finditer(code))
+    code = re.sub(r"<p>.*?</p>", " ", code, flags=re.S)
+    return re.sub(r"<[^>]+>", " ", code)
+
+
+def invented_words(output: str, reference: str) -> list[str]:
+    """Từ (≥ 4 chữ cái) trong câu trả lời không có trong chữ tham chiếu (OCR hình + lớp chữ trang).
+
+    So khớp chuỗi con trên chữ tham chiếu đã bỏ khoảng trắng (OCR hay dính chữ: "Fairvaluelesscosts"),
+    chấp nhận biến thể số nhiều / -ed / -ing. Lượt SBR p28: VLM tự viết cả quy trình "Audit planning
+    and ethical review → Identify the ethical issue" không có trong hình."""
+    ref = re.sub(r"[^a-zà-ỹ]", "", reference.lower())
+    out = set()
+    for w in _WORD_RE.findall(_content_text(output)):
+        lw = w.lower()
+        if lw in _SYNTAX_WORDS:
+            continue
+        stems = {lw, re.sub(r"(es|s|ed|ing|ly)$", "", lw), lw[:-1]}
+        if not any(len(st) >= 4 and st in ref for st in stems):
+            out.add(lw)
+    return sorted(out)
+
+
 def output_problem(code: str, ref_text: str | None) -> str | None:
     """Lỗi nội dung không phụ thuộc định dạng: chép mẫu trong prompt, hoặc số không có trong hình/trang."""
     if _PLACEHOLDER_RE.search(code):
@@ -277,6 +320,10 @@ def output_problem(code: str, ref_text: str | None) -> str | None:
         inv = invented_numbers(code, ref_text)
         if inv:
             return f"có số không có trong hình: {', '.join(inv[:10])} — chỉ chép số in trong hình, không tự đặt số"
+        words = invented_words(code, ref_text)
+        if len(words) >= MAX_INVENTED_WORDS:
+            return (f"có chữ không có trong hình: {', '.join(words[:12])} — chỉ chép chữ in trong hình, "
+                    "không tự đặt tên nhóm/nhãn/bước")
     return None
 
 

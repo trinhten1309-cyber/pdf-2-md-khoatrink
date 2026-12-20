@@ -370,3 +370,16 @@ def test_failed_diagram_falls_back_to_transcribed_callout():
     convert_structured(ScriptedVLM(vlm), "x.png", Figure("f", 0, "Picture", "x.png"), "diagram", 1, res,
                        image_words=40, ref_text="Inventory IAS 2 permits FIFO and weighted average")
     assert res.status == CONVERTED and res.format == "callout" and res.signals["fallback"] == "transcribe"
+
+
+def test_invented_words_from_topic_knowledge_rejected():
+    from pdf2md.figures.convert import invented_words, output_problem
+
+    # p161 cả sách: hình chỉ có "Cost of PPE", VLM thêm thành phần giá gốc theo IAS 16 từ kiến thức của nó.
+    code = 'flowchart TD\n  A["Cost of PPE"] -- "Includes" --> B["Direct costs of acquisition"]'
+    assert {"acquisition", "direct"} <= set(invented_words(code, "CostofPPE is measured as the cash price"))
+    assert "có chữ không có trong hình" in output_problem(code, "CostofPPE is measured as the cash price")
+    # id nút, từ khoá Mermaid, câu tóm tắt biểu đồ và biến thể số nhiều không bị tính
+    ok = 'flowchart LR\n  hasJointControl["Joint controls"] --> B["Assets"]\n  classDef x fill:#fff'
+    assert invented_words(ok, "joint control asset") == []
+    assert invented_words("<p>Revenue rises sharply.</p><table><tr><td>Revenue</td></tr></table>", "revenue") == []

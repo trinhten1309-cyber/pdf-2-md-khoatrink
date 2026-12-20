@@ -68,3 +68,10 @@ def test_cell_text_keeps_dr_cr_lines():
              (R(10, 20, 20, 28), "Cr", False, 8), (R(22, 20, 60, 28), "Revaluation", True, 8),
              (R(62, 20, 90, 28), "surplus", True, 8)]
     assert cell_text(words) == "Dr PPE<br>Cr <b>Revaluation surplus</b>"
+
+
+def test_page_bodies_split_by_page_marker():
+    from pdf2md.figures.layout import page_bodies
+
+    raw = "head<!-- pdf2md:page 0 -->\nA\n<!-- pdf2md:page 1 -->\nB <!-- pdf2md:figure f -->\n"
+    assert page_bodies(raw) == {0: "\nA\n", 1: "\nB <!-- pdf2md:figure f -->\n"}

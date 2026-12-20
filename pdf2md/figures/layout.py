@@ -338,9 +338,8 @@ def good_layouts(work_dir: Path) -> dict[int, dict]:
 def page_bodies(raw: str) -> dict[int, str]:
     from ..engines.base import PAGE_MARK_RE
 
-    parts = re.split(PAGE_MARK_RE, raw)
-    nums = re.findall(PAGE_MARK_RE, raw)
-    return {int(n): body for n, body in zip(nums, parts[1:])}
+    parts = re.split(PAGE_MARK_RE, raw)  # [trước trang đầu, số, nội dung, số, nội dung, ...]
+    return {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
 
 
 def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Path) -> dict[int, dict]:

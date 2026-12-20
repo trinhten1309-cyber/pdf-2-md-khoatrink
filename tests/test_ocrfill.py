@@ -209,3 +209,14 @@ def test_restore_heading_numbers_promotes_lone_numbered_banner():
     out = restore_heading_numbers(md, lines, {1: 2, 2: 3})
     assert "\n## 3. Statement of profit or loss" in out
     assert "\n1. first item\n2. second item" in out
+
+
+def test_repair_words_splits_glued_word_the_ocr_spells_apart():
+    from pdf2md.ocrfill import repair_words
+
+    md = "==Market participants are knowledgeable, third parties. When pricing an asset ora== liability, they would take into account:"
+    lines = [{"text": "Market participants areknowledgeable,third parties.Whenpricing an asset or a"},
+             {"text": "liability,theywouldtakeintoaccount: Location Condition It should be assumedthat market participants"}]
+    out, fixes = repair_words(md, lines, {"or": 5, "a": 9, "ora": 1, "liability": 3})
+    assert "an asset or a== liability," in out and out.startswith("==Market")
+    assert fixes == [("ora==", "or a==")]

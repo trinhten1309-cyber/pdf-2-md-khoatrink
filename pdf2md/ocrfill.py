@@ -513,6 +513,15 @@ def word_counts(text: str) -> dict[str, int]:
     return counts
 
 
+def _respace(word: str, sizes: list[int]) -> str:
+    """Chèn dấu cách vào `word` theo độ dài từng mảnh, giữ nguyên hoa/thường của chữ gốc."""
+    out, pos = [], 0
+    for n in sizes:
+        out.append(word[pos:pos + n])
+        pos += n
+    return " ".join(out)
+
+
 def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[str, list[tuple[str, str]]]:
     """Sửa từ MinerU đọc sai bằng dòng OCR phụ cùng chỗ: chỉ thay một đoạn khi mọi từ chữ của MinerU trong đoạn đó
     không gặp ở đâu khác trong sách (lỗi đọc: "sel", "syradeiscuntb") còn từ của OCR phụ thì đã gặp. Trả
@@ -547,6 +556,44 @@ def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[st
             out.append(para)  # không có chỗ khớp chắc chắn với OCR phụ
             continue
         new = list(words)
+
+        def whole(i1: int, i2: int, j1: int, j2: int) -> bool:
+            """Thay cả cụm từ MinerU bằng cụm OCR phụ; True nếu đã thay."""
+            if j1 >= j2:
+                return False
+            old, rep = words[i1:i2], list(ocr_words[j1:j2])
+            if "".join(old) == "".join(rep) and len(rep) <= len(old):
+                return False  # chỉ khác dấu cách mà OCR phụ lại dính chữ hơn ("(eg, legal" → "(eg,legal"): giữ MinerU
+            alpha_old = [w for w in old if re.search(r"[A-Za-z]", w)]
+            if not alpha_old or not all(odd(w) for w in alpha_old):
+                return False
+            if not all(known(w) for w in rep if re.search(r"[A-Za-z]", w)):
+                return False
+            if old[0].startswith("==") and not rep[0].startswith("=="):  # giữ dấu đánh dấu kém tin cậy của engine
+                rep[0] = "==" + rep[0]
+            if old[-1].endswith("==") and not rep[-1].endswith("=="):
+                rep[-1] += "=="
+            new[i1:i2] = rep
+            fixes.append((" ".join(old), " ".join(rep)))
+            return True
+
+        def split_each(i1: int, i2: int, j1: int, j2: int) -> None:
+            """Không thay được cả cụm: tách từng từ lạ mà OCR phụ viết tách ("ora" → "or a")."""
+            for i in range(i2 - 1, i1 - 1, -1):
+                core = _norm(words[i])
+                if not odd(words[i]) or len(core) < 3:
+                    continue
+                for j in range(j1, j2):
+                    k = next((k for k in (2, 3) if j + k <= j2 and "".join(ocr_low[j:j + k]) == core), None)
+                    if k and all(known(w) for w in ocr_words[j:j + k]):
+                        m = re.match(r"^(\W*)(.*?)(\W*)$", words[i])
+                        sizes = [len(w) for w in ocr_low[j:j + k]]
+                        body = m.group(2)
+                        spaced = _respace(body, sizes) if _norm(body) == body.lower() else " ".join(ocr_low[j:j + k])
+                        new[i] = m.group(1) + spaced + m.group(3)
+                        fixes.append((words[i], new[i]))
+                        break
+
         for tag, i1, i2, j1, j2 in reversed(sm.get_opcodes()):
             if tag != "replace":
                 continue
@@ -555,18 +602,8 @@ def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[st
                 j1 = min((k for k in starts if j2 - limit <= k < j2), default=j2)
             elif j2 - j1 > limit and i2 == len(words):  # cuối đoạn: các dòng OCR liền sau
                 j2 = max((k for k in starts if j1 < k <= j1 + limit), default=j1)
-            if j1 >= j2 or j2 - j1 > limit:
-                continue
-            old, rep = words[i1:i2], ocr_words[j1:j2]
-            if "".join(old) == "".join(rep) and len(rep) <= len(old):
-                continue  # chỉ khác dấu cách mà OCR phụ lại dính chữ hơn ("(eg, legal" → "(eg,legal"): giữ MinerU
-            alpha_old = [w for w in old if re.search(r"[A-Za-z]", w)]
-            if not alpha_old or not all(odd(w) for w in alpha_old):
-                continue
-            if not all(known(w) for w in rep if re.search(r"[A-Za-z]", w)):
-                continue
-            new[i1:i2] = rep
-            fixes.append((" ".join(old), " ".join(rep)))
+            if j2 - j1 > limit or not whole(i1, i2, j1, j2):
+                split_each(i1, i2, j1, j2)
         out.append(" ".join(new))
     return "\n\n".join(out), fixes
 

@@ -172,8 +172,8 @@ def check_page_output(output: str, page_text: str, min_coverage: float = 0.85) -
     return True, ""
 
 
-# Số trong câu trả lời: không dính chữ cái/#/_ (bỏ id nút Mermaid "B12", mã màu, "20X8").
-_OUT_NUM_RE = re.compile(r"(?<![A-Za-z#_\d.,])\d[\d,.]*\d(?![A-Za-z_\d])|(?<![A-Za-z#_\d.,])\d{2,}(?![A-Za-z_\d])")
+# Cho phép đơn vị dính sau ("$26.6m", "1.5x"); không cho dính trước (id "B12", màu "#333").
+_OUT_NUM_RE = re.compile(r"(?<![A-Za-z#_\d.,])\d[\d,.]*\d|(?<![A-Za-z#_\d.,])\d{2,}")
 _STYLE_LINE_RE = re.compile(r"^\s*(?:style|classDef|linkStyle|class)\s.*$", re.M)
 _CSS_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|pt|em|rem|%)|\b(?:style|width|height|colspan|rowspan)"
                      r"\s*=\s*(?:\"[^\"]*\"|'[^']*'|\S+)", re.I)

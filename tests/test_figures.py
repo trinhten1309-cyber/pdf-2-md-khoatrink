@@ -314,6 +314,7 @@ def test_invented_numbers_and_placeholder_rejected():
     ref = "01 If an associate uses policies 02 reporting dates 03 IFRS 10 $1,200"
     assert invented_numbers("<td>01</td><td>1200</td><td>IFRS 10</td>", ref) == []
     assert invented_numbers("<td>100</td><td>150</td><td>01</td>", ref) == ["100", "150"]
+    assert invented_numbers('A["FV $26.6m"] --> B12["$28.44m"]', "Fairvalue $26.6m $28.44m") == []
     assert "mẫu" in output_problem("<p>One-sentence summary.</p><table></table>", None)
     assert output_problem("<table><tr><td>01</td></tr></table>", None) is None  # không OCR được → không kiểm
 

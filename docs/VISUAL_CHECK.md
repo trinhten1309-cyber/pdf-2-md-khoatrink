@@ -46,3 +46,17 @@ bắt 33 hình (gồm p161, p1105: VLM thêm nội dung IAS 16/IFRS 12 từ ki�
 mô tả biểu tượng; 4 câu trả lời chèn ảnh base64) → làm lại bằng `pdf2md-sbr-gpu-figures5` (15:29 UTC).
 Chưa sửa (bước chữ MinerU): thứ tự tiêu đề, bảng tóm tắt dàn phẳng, mất vài ký tự đầu câu, mũi tên sai cấu trúc.
 Các đợt sau soát trên bản mới (sau figures5).
+
+## Trang người dùng báo lỗi (kiểm lại sau khi chép lại cả slide)
+
+| Trang PDF | Lỗi | Quy tắc prompt liên quan |
+|---|---|---|
+| 5, 11, 21, 26, 28, 31, 35, 43, 53, 161–163 | Mermaid bịa/rối, mất mạch | Chép lại cả slide, bỏ Mermaid |
+| 57 | Ảnh cắt thiếu, ô rỗng | Chép cả trang |
+| 76 | Đạt (mẫu giữ nguyên) | — |
+| 87 | 3 điều kiện bị nối thành luồng | Cột mục có chấm ≠ luồng |
+| 91 | Màu Mermaid làm chữ không đọc được | Bỏ màu; lưới ô → bảng |
+| 92 | Đạt (mũi tên đúng) | Chỉ "→" khi có mũi tên thật |
+| 96 | Mermaid quá nhỏ | Danh sách chữ thường |
+| 102 | Ảnh cắt lẹm, giải thích tách khỏi ô của nó | Giải thích nằm dưới tiêu đề của nó |
+| 129 | Mất 2 tiêu đề in đậm "Costs to obtain/fulfill a contract" | Tiêu đề trên băng/mũi tên → heading |

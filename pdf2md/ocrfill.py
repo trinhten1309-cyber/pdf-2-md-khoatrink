@@ -370,3 +370,66 @@ def table_from_lines(lines: list[dict], top: float = 0.12, min_numeric_rows: int
             cells[k] = (cells[k] + " " + x["text"]).strip()
         out.append("<tr>" + "".join(f"<td>{_html.escape(c)}</td>" for c in cells) + "</tr>")
     return "<table>" + "".join(out) + "</table>"
+
+
+def word_counts(text: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for w in re.findall(r"[a-z]+", text.lower()):
+        counts[w] = counts.get(w, 0) + 1
+    return counts
+
+
+def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[str, list[tuple[str, str]]]:
+    """Sửa từ MinerU đọc sai bằng dòng OCR phụ cùng chỗ: chỉ thay một đoạn khi mọi từ chữ của MinerU trong đoạn đó
+    không gặp ở đâu khác trong sách (lỗi đọc: "sel", "syradeiscuntb") còn từ của OCR phụ thì đã gặp. Trả
+    (Markdown mới, [(cũ, mới)])."""
+    from difflib import SequenceMatcher
+
+    ocr_words: list[str] = []
+    starts = {0}  # chỉ số từ bắt đầu một dòng OCR
+    for ln in lines:
+        ocr_words += ln["text"].split()
+        starts.add(len(ocr_words))
+    ocr_low = [_norm(w) for w in ocr_words]
+
+    def known(w: str) -> bool:
+        return all(counts.get(p, 0) >= 1 for p in re.findall(r"[a-z]+", w.lower()))
+
+    def odd(w: str) -> bool:
+        parts = re.findall(r"[a-z]+", w.lower())
+        return bool(parts) and all(counts.get(p, 0) <= 1 for p in parts)
+
+    fixes: list[tuple[str, str]] = []
+    out = []
+    for para in md.split("\n\n"):
+        s = para.strip()
+        if not s or s.startswith(("#", "<", "|", "!", ">")):
+            out.append(para)
+            continue
+        words = para.split(" ")
+        low = [_norm(w) for w in words]
+        sm = SequenceMatcher(None, low, ocr_low, autojunk=False)
+        if not any(b.size >= 2 for b in sm.get_matching_blocks()):
+            out.append(para)  # không có chỗ khớp chắc chắn với OCR phụ
+            continue
+        new = list(words)
+        for tag, i1, i2, j1, j2 in reversed(sm.get_opcodes()):
+            if tag != "replace":
+                continue
+            limit = 3 * (i2 - i1) + 2
+            if j2 - j1 > limit and i1 == 0:  # đầu đoạn: lấy các dòng OCR liền trước phần khớp
+                j1 = min((k for k in starts if j2 - limit <= k < j2), default=j2)
+            elif j2 - j1 > limit and i2 == len(words):  # cuối đoạn: các dòng OCR liền sau
+                j2 = max((k for k in starts if j1 < k <= j1 + limit), default=j1)
+            if j1 >= j2 or j2 - j1 > limit:
+                continue
+            old, rep = words[i1:i2], ocr_words[j1:j2]
+            alpha_old = [w for w in old if re.search(r"[A-Za-z]", w)]
+            if not alpha_old or not all(odd(w) for w in alpha_old):
+                continue
+            if not all(known(w) for w in rep if re.search(r"[A-Za-z]", w)):
+                continue
+            new[i1:i2] = rep
+            fixes.append((" ".join(old), " ".join(rep)))
+        out.append(" ".join(new))
+    return "\n\n".join(out), fixes

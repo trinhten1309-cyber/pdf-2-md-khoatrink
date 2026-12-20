@@ -84,3 +84,19 @@ def test_slide_problem_rejects_a_scanned_page_rewrite_that_drops_a_number():
     code = ocr.replace(" 148", "")
     assert "148" in slide_problem(code, "", ocr)
     assert slide_problem(ocr, "", ocr) is None
+
+
+def test_repair_words_replaces_only_misreads_the_book_never_uses():
+    from pdf2md.ocrfill import repair_words, word_counts
+
+    book = "to sell an asset; sell; Purchase price less any trade discount or rebate; initial estimate"
+    md = ("Fair value is the price that would be received to sel an asset or paid\n\n"
+          "Purcase ric syradeiscuntb 20 Initial estimate of dismantling\n\nThe lessee pays rent")
+    lines = [{"text": "Fair value is the price that would be received to sell an asset or paid"},
+             {"text": "Purchase price less any trade discount or rebate (*)"},
+             {"text": "Initial estimate of dismantling"}, {"text": "The lesser pays rent"}]
+    out, fixes = repair_words(md, lines, word_counts(book + " " + md))
+    assert "received to sell an asset" in out
+    assert out.split("\n\n")[1] == "Purchase price less any trade discount or rebate (*) Initial estimate of dismantling"
+    assert "The lessee pays rent" in out  # "lesser" chưa gặp trong sách: không thay
+    assert len(fixes) == 2

@@ -64,7 +64,7 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     todo = [p for p in pages if p.index in ocr_pages]
     if not todo:
         return
-    from .ocrfill import PageOCR, bigrams, fill_page, unglue_badges, unglue_words
+    from .ocrfill import PageOCR, bigrams, fill_page, repair_words, unglue_badges, unglue_words, word_counts
 
     pairs = bigrams("\n".join(p.text for p in pages))
     for p in todo:
@@ -77,16 +77,20 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         print(f"Bỏ qua vá dòng OCR thiếu: {e}", flush=True)
         return
     rows = []
+    counts = word_counts("\n".join(p.text for p in pages))
     cache: dict[str, list] = {}
     for p in todo:
         lines = ocr.lines(p.index)
         cache[str(p.index)] = lines
-        p.text, added = fill_page(p.text, [ln for ln in lines if not ln["edge"]])
-        rows += [f"{p.index + 1}\t{a}\n" for a in added]
+        body = [ln for ln in lines if not ln["edge"]]
+        p.text, fixed = repair_words(p.text, body, counts)
+        p.text, added = fill_page(p.text, body)
+        rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]
+        rows += [f"{p.index + 1}\tthêm\t{a}\n" for a in added]
     (work_dir / "ocr_lines.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     (work_dir / "ocr_filled.tsv").write_text("".join(rows), encoding="utf-8")
     if rows:
-        print(f"Vá {len(rows)} dòng OCR bị sót trên {len(todo)} trang ảnh (xem _work/ocr_filled.tsv)", flush=True)
+        print(f"Vá/sửa {len(rows)} chỗ OCR trên {len(todo)} trang ảnh (xem _work/ocr_filled.tsv)", flush=True)
 
 
 def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict) -> list[Figure]:

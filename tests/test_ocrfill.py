@@ -199,3 +199,13 @@ def test_mark_bullets_and_split_bullets():
     md = "Intro: What is significant influence? What is the presumption re-voting rights?"
     assert split_bullets(md, lines) == ("Intro:\n\n- What is significant influence?\n"
                                         "- What is the presumption re-voting rights?")
+
+
+def test_restore_heading_numbers_promotes_lone_numbered_banner():
+    from pdf2md.ocrfill import restore_heading_numbers
+
+    md = "# I. PREPARATION\n\n3. Statement of profit or loss and other comprehensive income\n\n### 3.1 SOPL\n\n1. first item\n2. second item"
+    lines = [{"text": "3. Statement of profit or loss and other comprehensive income"}, {"text": "1. first item here"}]
+    out = restore_heading_numbers(md, lines, {1: 2, 2: 3})
+    assert "\n## 3. Statement of profit or loss" in out
+    assert "\n1. first item\n2. second item" in out

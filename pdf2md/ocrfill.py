@@ -595,10 +595,22 @@ def restore_heading_numbers(md: str, lines: list[dict], levels: dict[int, int]) 
     if not numbered:
         return md
     out = []
-    for row in md.split("\n"):
+    rows = md.split("\n")
+
+    def listy(r: str) -> bool:
+        return bool(re.match(r"^\s*(\d+[.)]|[-*+])\s", r))
+
+    for i, row in enumerate(rows):
         m = re.match(r"^(#+)\s+(.*)$", row)
         text = m.group(2) if m else row.strip()
         num = numbered.get(_norm(text)) if text and not _NUMBERED.match(text) else None
+        n2 = _NUMBERED.match(text) if text and not m else None
+        if n2 and "." not in n2.group(1).rstrip(".") and numbered.get(_norm(n2.group(2))) == n2.group(1).rstrip(".") \
+                and 1 in levels and len(text.split()) <= 12 and not text.endswith((".", ":", ";")) \
+                and not any(listy(rows[j]) for j in (i - 2, i - 1, i + 1, i + 2) if 0 <= j < len(rows)):
+            # "3. Statement of profit or loss…" đứng riêng, đúng dòng có số trên ảnh: là tiêu đề băng màu, không
+            # phải danh sách đánh số (trình đọc Markdown đánh lại thành "1.")
+            row = f"{'#' * levels[1]} {text}"
         if num:
             depth = num.count(".") + 1
             hashes = m.group(1) if m else "#" * levels.get(depth, min(depth + 1, 6))

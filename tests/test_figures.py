@@ -346,3 +346,27 @@ def test_cached_result_with_invented_numbers_is_redone(tmp_path):
     assert cached_has_problem(fig, bad, tmp_path, FakeOCR(), None)
     assert cached_has_problem(fig, ok, tmp_path, FakeOCR(), None) is None
     assert cached_has_problem(fig, bad, tmp_path, None, None) is None
+
+
+def test_fix_mermaid_nested_quotes():
+    from pdf2md.figures.convert import fix_mermaid
+
+    src = 'flowchart TD\n    A["What is the<br>\\"normal\\" level"] --> B["Revenue (\"organic\") growth"]'
+    out = fix_mermaid(src)
+    assert out.count('"') == 4 and "#quot;normal#quot;" in out and "#quot;organic#quot;" in out
+
+
+def test_failed_diagram_falls_back_to_transcribed_callout():
+    from pdf2md.figures.convert import convert_structured
+    from pdf2md.figures.types import CONVERTED, Figure, FigureResult
+    from pdf2md.figures.vlm import ScriptedVLM
+
+    def vlm(image, prompt):
+        if "Transcribe ALL" in prompt:
+            return "```markdown\n> [!abstract] Inventory\n> - IAS 2 permits FIFO and weighted average\n```"
+        return "```mermaid\nnot a diagram\n```"
+
+    res = FigureResult(id="f", kind="diagram", status="kept")
+    convert_structured(ScriptedVLM(vlm), "x.png", Figure("f", 0, "Picture", "x.png"), "diagram", 1, res,
+                       image_words=40, ref_text="Inventory IAS 2 permits FIFO and weighted average")
+    assert res.status == CONVERTED and res.format == "callout" and res.signals["fallback"] == "transcribe"

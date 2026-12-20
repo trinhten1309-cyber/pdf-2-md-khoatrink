@@ -100,7 +100,8 @@ def test_vlm_failure_keeps_image(tmp_path):
     md = book.read_text(encoding="utf-8")
     assert "![fig_p002_01](assets/fig_p002_01.png)" in md
     res = json.loads((tmp_path / "out/_work/figures/results/fig_p002_01.json").read_text())
-    assert res["status"] == "failed" and res["attempts"] == 2 and len(res["errors"]) == 2
+    # 2 lần sơ đồ + 1 lần chép chữ (callout) đều sai → giữ ảnh
+    assert res["status"] == "failed" and res["attempts"] == 3 and len(res["errors"]) == 3
 
 
 def test_photos_modes(tmp_path):

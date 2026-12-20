@@ -19,7 +19,7 @@ from typing import Callable
 from . import prompts
 from .classify import ask_checklist, classify
 from .signals import WordCounter, count_words, horizontal_ink_ratio, image_features
-from .types import (CONVERTED, DECOR, DESCRIBED, FAILED, FORMULA, KEEP, KEPT, PAGE, PHOTO,
+from .types import (CHART, CONVERTED, DECOR, DESCRIBED, DIAGRAM, FAILED, FORMULA, KEEP, KEPT, PAGE, PHOTO,
                     Figure, FigureResult)
 from .validate import MERMAID_TYPES, validate
 from .vlm import extract_code
@@ -179,6 +179,22 @@ _CSS_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|pt|em|rem|%)|\b(
                      r"\s*=\s*(?:\"[^\"]*\"|'[^']*'|\S+)", re.I)
 
 
+_MERMAID_LABEL_RE = re.compile(r'(\[)"(.*?)"(\])|(\()"(.*?)"(\))|(\{)"(.*?)"(\})')
+
+
+def fix_mermaid(code: str) -> str:
+    """Sửa lỗi cú pháp Mermaid hay gặp của VLM: dấu " lồng trong nhãn (A["the \\"normal\\" level"]) → #quot;."""
+    code = code.replace('\\"', "#quot;")
+
+    def fix(m: re.Match) -> str:
+        g = m.groups()
+        i = 0 if g[0] else 3 if g[3] else 6
+        o, inner, c = g[i:i + 3]
+        return f'{o}"{inner.replace(chr(34), "#quot;")}"{c}'
+
+    return _MERMAID_LABEL_RE.sub(fix, code)
+
+
 def _strip_styling(code: str) -> str:
     """Bỏ phần trang trí (style/classDef Mermaid, màu, kích thước, thuộc tính HTML) trước khi đếm số."""
     return _CSS_RE.sub(" ", _STYLE_LINE_RE.sub(" ", code))
@@ -277,6 +293,8 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
         answer = vlm.ask(image, prompt, max_new_tokens=token_budget(kind, image_words))
         lang, code = extract_code(answer)
         fmt = guess_format(lang, code, kind)
+        if fmt == "mermaid":
+            code = fix_mermaid(code)
         ok, err, method = validate(fmt, code, kind)
         res.signals.setdefault("validators", []).append(method)
         if ok and fmt != "mermaid" and (_NOT_A_FIGURE_RE.search(code) or not _visible_text(code)):
@@ -294,7 +312,32 @@ def convert_structured(vlm, image: str, fig: Figure, kind: str, max_retries: int
             return
         res.errors.append(f"lần {attempt + 1} ({fmt}): {err}")
         prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
+    if kind in (DIAGRAM, CHART) and (image_words or 0) >= 5 and transcribe_text(vlm, image, fig, label, res,
+                                                                                image_words, ref_text):
+        return
     res.status = FAILED  # 3d: vẫn lỗi thì GIỮ ẢNH
+
+
+def transcribe_text(vlm, image: str, fig: Figure, label: str, res: FigureResult, image_words: int | None,
+                    ref_text: str | None) -> bool:
+    """Phương án cuối cho sơ đồ có chữ mà không chuyển được: chép chữ thành callout để không mất chữ
+    (lượt SBR cả sách: 11 sơ đồ Mermaid sai cú pháp → giữ ảnh, mất cả đoạn chữ, vd p802 độ phủ 11%)."""
+    res.attempts += 1
+    answer = vlm.ask(image, prompts.render("transcribe", page=label, context_before=fig.context_before,
+                                           context_after=fig.context_after),
+                     max_new_tokens=token_budget("callout", image_words))
+    _lang, code = extract_code(answer)
+    ok, err, method = validate("callout", code, "callout")
+    res.signals.setdefault("validators", []).append(method)
+    if ok:
+        err = output_problem(code, ref_text) or ""
+        ok = not err
+    if ok:
+        res.status, res.output, res.format = CONVERTED, code, "callout"
+        res.signals["fallback"] = "transcribe"
+        return True
+    res.errors.append(f"chép chữ (callout): {err}")
+    return False
 
 
 def process_figure(fig: Figure, output_dir: Path, cfg: dict, get_vlm: Callable,
@@ -421,11 +464,14 @@ def process_figures(figures: list[Figure], output_dir: Path, work_dir: Path, cfg
             todo.append(fig)
     page_texts = PageTexts(cfg.get("input_pdf"))
     redo = 0
+    retry_failed = bool(cfg.get("figures", {}).get("retry_failed"))
     for fig in figures:
         cached = results.get(fig.id)
         if cached is None or fig in todo or (only and fig.id not in only):
             continue
         problem = cached_has_problem(fig, cached, output_dir, word_counter, page_texts)
+        if not problem and retry_failed and cached.status == FAILED:
+            problem = "lần trước không chuyển được (figures.retry_failed)"
         if problem:
             todo.append(fig)
             redo += 1

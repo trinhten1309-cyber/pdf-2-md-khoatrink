@@ -140,7 +140,8 @@ def page_label(fig: Figure) -> str:
     return f"trang {fig.printed_page}" if fig.printed_page else f"PDF p.{fig.page + 1}"
 
 
-def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: Path) -> str:
+def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: Path,
+                  uncertain: bool = False) -> str:
     keep = cfg.get("figures", {}).get("keep_original_in_details", True)
     label = page_label(fig)
     if res is None:
@@ -163,22 +164,52 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
         body = re.sub(r"<table\b.*?</table>", lambda m: re.sub(r"\n\s*\n", "\n", m.group(0)), out, flags=re.S)
     else:  # callout
         body = out
+    if uncertain:
+        # Trang có sơ đồ mà bản chép lại cả slide không qua kiểm tra: ảnh gốc hiện rõ, bản chuyển tự động
+        # (hay sai cấu trúc/mũi tên) chỉ để trong khung gập, có cảnh báo.
+        folded = "\n".join("> " + ln if ln else ">" for ln in body.splitlines())
+        return (image_link(fig.id, fig.image) + f"\n\n> [!warning]- Bản chuyển tự động ({label}, có thể sai)\n"
+                + folded)
     if keep:
         body += "\n\n" + original_block(fig.image, label)
     return body
 
 
+def replace_slide_pages(raw: str, good: dict[int, dict]) -> str:
+    """Thay nội dung các trang đã chép lại cả slide (giữ dấu trang); ảnh trang gốc để trong khung gập."""
+    from .figures.slides import normalize_slide_headings
+
+    parts = re.split(f"({PAGE_MARK_RE})", raw)
+    # parts: [trước trang đầu, dấu, số trang, nội dung, dấu, số trang, nội dung, ...]
+    out = [parts[0]]
+    for i in range(1, len(parts), 3):
+        mark, idx, body = parts[i], int(parts[i + 1]), parts[i + 2]
+        s = good.get(idx)
+        if s:
+            body = ("\n\n" + normalize_slide_headings(s["output"]) + "\n\n"
+                    + original_block(s["image"], f"slide PDF p.{idx + 1}") + "\n\n")
+        out += [mark, body]
+    return "".join(out)
+
+
 def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, FigureResult],
-           book_name: str) -> Path:
+           book_name: str, slides: dict[int, dict] | None = None) -> Path:
     raw = (work_dir / "book_raw.md").read_text(encoding="utf-8")
     figures = {f.id: f for f in load_figures(work_dir)}
     printed = json.loads((work_dir / "pages.json").read_text(encoding="utf-8"))
     pcfg = cfg.get("pages", {})
+    slides = slides or {}
+    good = {i: s for i, s in slides.items() if s.get("status") == "converted" and s.get("output")}
+    if good:
+        raw = replace_slide_pages(raw, good)
 
     def fig_sub(m: re.Match) -> str:
         fid = m.group(1)
         fig = figures.get(fid)
-        return render_figure(fig, results.get(fid), cfg, output_dir) if fig else ""
+        if not fig:
+            return ""
+        uncertain = fig.page in slides and fig.page not in good
+        return render_figure(fig, results.get(fid), cfg, output_dir, uncertain=uncertain)
 
     def page_sub(m: re.Match) -> str:
         idx = int(m.group(1))

@@ -31,6 +31,15 @@ DEFAULTS: dict[str, Any] = {
         "engine_image_dpi": 192,        # DPI ảnh hình do engine cắt ra (Marker: 192)
         "missing_signal": "disagree",   # disagree | abstain: tín hiệu không đo được thì tính thế nào
     },
+    "slides": {                         # bước 3f: chép lại cả slide cho trang có sơ đồ/bảng/biểu đồ
+        "enabled": True,
+        "kinds": ["diagram", "chart", "table", "callout"],
+        "only_pages": None,             # danh sách trang PDF (từ 1) để thử; None = mọi trang đủ điều kiện
+        "min_coverage": 0.8,            # bản chép phải giữ >= 80% chữ của lớp chữ PDF
+        "max_retries": 1,
+        "scale": 2.0,                   # độ phân giải ảnh trang (2.0 ≈ 144 dpi)
+        "retry_failed": False,
+    },
     "photos": "describe",               # describe | drop | base64 | keep
     "pages": {
         "marker": "visible",            # visible | comment | off

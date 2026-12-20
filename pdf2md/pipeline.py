@@ -93,10 +93,36 @@ def step_figures(cfg: dict, vlm_factory=None, only: set[str] | None = None, forc
                            word_counter=counter, deadline=deadline(cfg))
 
 
+def step_slides(cfg: dict, vlm_factory=None, word_counter=None):
+    """Bước 3f: chép lại cả slide cho các trang có sơ đồ/bảng/biểu đồ (xem figures/slides.py)."""
+    from .figures.slides import process_slides
+
+    output_dir, work, _ = paths(cfg)
+    if not cfg["figures"]["enabled"] or not cfg.get("slides", {}).get("enabled", True):
+        return {}
+    if word_counter is None:
+        from .figures.signals import WordCounter
+        word_counter = WordCounter()
+    factory = vlm_factory or default_vlm_factory(cfg)
+    box: list = []
+
+    def get_vlm():
+        if not box:
+            print("Đang nạp VLM…", flush=True)
+            box.append(factory())
+        return box[0]
+
+    return process_slides(cfg, load_figures(work), load_results(work), output_dir, work, get_vlm,
+                          word_counter, deadline(cfg))
+
+
 def step_render(cfg: dict) -> tuple[Path, Path]:
+    from .figures.slides import load_slides
+
     output_dir, work, name = paths(cfg)
     results = load_results(work) if cfg["figures"]["enabled"] else {}
-    book = render(work, output_dir, cfg, results, name)
+    slides = load_slides(work) if cfg["figures"]["enabled"] and cfg.get("slides", {}).get("enabled", True) else {}
+    book = render(work, output_dir, cfg, results, name, slides)
     figures = load_figures(work)
     runs_file = work / "batch_runs.json"
     runs = json.loads(runs_file.read_text(encoding="utf-8")) if runs_file.exists() else None
@@ -109,8 +135,18 @@ def step_render(cfg: dict) -> tuple[Path, Path]:
 def run_all(cfg: dict, vlm_factory=None, pages: list[int] | None = None) -> tuple[Path, Path]:
     step_ocr(cfg, pages)
     step_collect(cfg)
+    if cfg["figures"]["enabled"]:
+        # Một VLM dùng chung cho bước hình và bước chép lại slide (nạp 8B trên 2×T4 mất vài phút).
+        base = vlm_factory or default_vlm_factory(cfg)
+        box: list = []
+
+        def vlm_factory():
+            if not box:
+                box.append(base())
+            return box[0]
     try:
         step_figures(cfg, vlm_factory)
+        step_slides(cfg, vlm_factory)
     except VLMLoadError as exc:
         # Vẫn dựng sách (hình chưa xử lý giữ nguyên ảnh) để không mất kết quả OCR của phiên này.
         print(f"CẢNH BÁO: {exc}. Bỏ qua bước hình; sửa lỗi rồi chạy lại `figures` và `render`.", flush=True)

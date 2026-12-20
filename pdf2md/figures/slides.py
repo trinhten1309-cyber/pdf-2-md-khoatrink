@@ -1,0 +1,167 @@
+"""Bước 3f – Chép lại CẢ SLIDE cho các trang có sơ đồ/bảng/biểu đồ.
+
+Vì sao: engine bố cục (MinerU) cắt slide thành mảnh – chữ trong các ô thành đoạn văn riêng, phần "hình"
+chỉ còn khung, số thứ tự 01/02/03 và các dấu phép tính. VLM nhìn mảnh hình rời rạc nên vẽ sơ đồ vô nghĩa
+("01 → 02 → 03", "Requirement → 1, 2, 3") hoặc sai nghĩa (lượt SBR cả sách p162: công thức giá trị ghi sổ
+"Carrying amount = Fair value − … − …" thành "= … = … =", cost model mất hẳn).
+
+Ở đây VLM nhìn ảnh toàn trang (bỏ cột "Your Notes") kèm lớp chữ PDF của trang và viết lại cả trang thành
+Markdown: quan hệ trong sơ đồ → danh sách lồng nhau, công thức → một dòng có dấu, bước đánh số → danh sách
+đánh số kèm nội dung. Kết quả chỉ được dùng khi qua kiểm tra (đủ chữ của trang, không có số/chữ bịa so với
+lớp chữ PDF + OCR ảnh trang); không qua thì giữ chữ của engine và ảnh hình hiện rõ (xem merge.render).
+
+Kết quả từng trang lưu ở `_work/slides/<trang từ 0>.json` để phiên bị ngắt chạy lại chỉ làm trang còn thiếu.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+from typing import Callable
+
+from . import prompts
+from .convert import _PLACEHOLDER_RE, _tokens, invented_numbers, invented_words
+from .types import CALLOUT, CHART, DIAGRAM, PAGE, TABLE, Figure, FigureResult
+from .vlm import extract_code
+
+SLIDE_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
+MAX_INVENTED_WORDS_PAGE = 3
+
+
+def slides_dir(work_dir: Path) -> Path:
+    return work_dir / "slides"
+
+
+def load_slides(work_dir: Path) -> dict[int, dict]:
+    d = slides_dir(work_dir)
+    if not d.exists():
+        return {}
+    return {int(p.stem): json.loads(p.read_text(encoding="utf-8")) for p in d.glob("*.json")}
+
+
+def slide_pages(figures: list[Figure], results: dict[str, FigureResult], kinds: set[str] | None = None) -> list[int]:
+    """Trang (từ 0) có ít nhất một hình thuộc loại cần chép lại cả trang; bỏ trang đã chép lại kiểu PAGE."""
+    kinds = kinds or SLIDE_KINDS
+    want, done = set(), set()
+    for f in figures:
+        r = results.get(f.id)
+        if r is None:
+            continue
+        if r.kind == PAGE:
+            done.add(f.page)
+        elif r.kind in kinds:
+            want.add(f.page)
+    return sorted(want - done)
+
+
+def render_page_image(pdf: str | Path, index: int, out: Path, scale: float = 2.0) -> str:
+    """Ảnh trang (JPEG); bỏ cột "Your Notes" bên phải nếu trang có (slide SAPP/ACCA). Trả lớp chữ của trang."""
+    import pypdfium2 as pdfium  # type: ignore
+
+    doc = pdfium.PdfDocument(str(pdf))
+    page = doc[index]
+    text = page.get_textpage().get_text_range()
+    im = page.render(scale=scale).to_pil().convert("RGB")
+    if "your notes" in text.lower():
+        w, h = im.size
+        im = im.crop((0, 0, int(w * 0.64), h))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, "JPEG", quality=85)
+    doc.close()
+    return text
+
+
+def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage: float = 0.8) -> str | None:
+    """Lý do không dùng được bản chép lại; None nếu đạt."""
+    if not code.strip():
+        return "câu trả lời rỗng"
+    if "```mermaid" in code or code.lstrip().startswith(("flowchart", "graph ")):
+        return "không dùng Mermaid: viết quan hệ của sơ đồ thành danh sách lồng nhau"
+    if _PLACEHOLDER_RE.search(code):
+        return "câu trả lời chép nguyên mẫu trong prompt"
+    ref = _tokens(page_text)
+    if ref:
+        coverage = len(ref & _tokens(code)) / len(ref)
+        if coverage < min_coverage:
+            missing = sorted(ref - _tokens(code))[:15]
+            return f"thiếu {1 - coverage:.0%} chữ của trang, vd: {', '.join(missing)}"
+    reference = page_text + "\n" + (ocr_text or "")
+    nums = invented_numbers(code, reference)
+    if nums:
+        return f"có số không có trong trang: {', '.join(nums[:10])}"
+    words = invented_words(code, reference)
+    if len(words) >= MAX_INVENTED_WORDS_PAGE:
+        return f"có chữ không có trong trang: {', '.join(words[:12])} — không thêm tên nhóm, nhãn, mô tả biểu tượng"
+    return None
+
+
+def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: str, max_retries: int,
+                  min_coverage: float) -> dict:
+    original = prompts.render("slide", page=label, page_text=page_text[:6000])
+    prompt = original
+    res: dict = {"status": "failed", "errors": [], "attempts": 0}
+    for attempt in range(max_retries + 1):
+        res["attempts"] = attempt + 1
+        answer = vlm.ask(image, prompt, max_new_tokens=4096)
+        _lang, code = extract_code(answer)
+        err = slide_problem(code, page_text, ocr_text, min_coverage)
+        if err is None:
+            res.update(status="converted", output=code.strip())
+            return res
+        res["errors"].append(f"lần {attempt + 1}: {err}")
+        prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
+    return res
+
+
+def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureResult], output_dir: Path,
+                   work_dir: Path, get_vlm: Callable[[], object], word_counter=None,
+                   deadline: float | None = None) -> dict[int, dict]:
+    scfg = cfg.get("slides", {})
+    done = load_slides(work_dir)
+    if not scfg.get("enabled", True) or not cfg.get("input_pdf"):
+        return done
+    pages = slide_pages(figures, results, set(scfg.get("kinds") or SLIDE_KINDS))
+    only = scfg.get("only_pages")
+    if only:
+        pages = [p for p in pages if p + 1 in set(only)]
+    todo = [p for p in pages if p not in done or (scfg.get("retry_failed") and done[p].get("status") != "converted")]
+    print(f"Slide: {len(pages)} trang có sơ đồ/bảng/biểu đồ, {len(todo)} cần chép lại cả trang", flush=True)
+    sdir = slides_dir(work_dir)
+    sdir.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    for i, idx in enumerate(todo, 1):
+        if deadline is not None and time.time() > deadline:
+            print(f"Hết thời gian cho phép: dừng ở {i - 1}/{len(todo)} trang. Chạy lại để làm tiếp.", flush=True)
+            break
+        rel = f"assets/slide_p{idx + 1:04d}.jpg"
+        t_page = time.time()
+        try:
+            page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rel, float(scfg.get("scale", 2.0)))
+            ocr = word_counter.text(str(output_dir / rel)) if word_counter is not None else None
+            res = convert_slide(get_vlm(), str(output_dir / rel), page_text, ocr, f"PDF {idx + 1}",
+                                int(scfg.get("max_retries", 1)), float(scfg.get("min_coverage", 0.8)))
+        except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách; không lưu → lần sau thử lại
+            print(f"  lỗi slide trang {idx + 1}: {exc!r}", flush=True)
+            continue
+        res.update(image=rel, seconds=round(time.time() - t_page, 1))
+        (sdir / f"{idx}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        done[idx] = res
+        if i % 10 == 0 or i == len(todo):
+            rate = (time.time() - t0) / i
+            ok = sum(1 for p in pages if done.get(p, {}).get("status") == "converted")
+            print(f"  {i}/{len(todo)} trang, {rate:.1f}s/trang, đạt {ok}, còn ~{rate * (len(todo) - i) / 60:.0f} phút",
+                  flush=True)
+    return done
+
+
+_HEADING_RE = re.compile(r"^(#{1,6})\s", re.M)
+
+
+def normalize_slide_headings(md: str) -> str:
+    """Tiêu đề slide bắt đầu từ cấp 2 (cấp 1 dành cho tên chương của cả sách)."""
+    levels = [len(m.group(1)) for m in _HEADING_RE.finditer(md)]
+    if not levels or min(levels) >= 2:
+        return md
+    shift = 2 - min(levels)
+    return _HEADING_RE.sub(lambda m: "#" * min(6, len(m.group(1)) + shift) + " ", md)

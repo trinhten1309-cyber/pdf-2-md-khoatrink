@@ -38,6 +38,7 @@ def make_cfg(tmp_path, **kw):
     cfg = load_config(None, input_pdf=str(pdf), output_dir=str(tmp_path / "out"), engine="fake",
                       pages_per_batch=4, gpus=0, overrides=str(tmp_path / "overrides.yaml"), **kw)
     cfg["figures"]["missing_signal"] = "disagree"
+    cfg["slides"]["enabled"] = kw.get("slides", {}).get("enabled", False) if "slides" in kw else False
     return cfg
 
 
@@ -182,3 +183,28 @@ def test_office_docx(tmp_path):
     assert "# Title" in md and "Hello world." in md
     assert re.search(r"!\[fig_p001_01\]\(assets/fig_p001_01\.png\)", md)
     assert "PDF p." not in md
+
+
+def test_slide_pages_rewritten_and_failed_slide_keeps_image(tmp_path):
+    cfg = make_cfg(tmp_path)
+    cfg["slides"]["enabled"] = True
+    base = fake_vlm_fn()
+
+    def fn(image, prompt):
+        if "Rewrite the ENTIRE page" in prompt:
+            if "slide_p0004" in image:  # trang 4: VLM thêm chữ không có trên trang → không dùng
+                return "```markdown\n## Bịa\nCentral Node invented heading words here\n```"
+            text = re.search(r"<<<\n(.*?)\n>>>", prompt, re.S).group(1)
+            return "```markdown\n## Slide\n" + text + "\n```"
+        return base(image, prompt)
+
+    book, _ = pipeline.run_all(cfg, vlm_factory=lambda: ScriptedVLM(fn))
+    md = book.read_text(encoding="utf-8")
+    slides = {int(p.stem): json.loads(p.read_text()) for p in (tmp_path / "out/_work/slides").glob("*.json")}
+    assert slides and all(v["image"].startswith("assets/slide_p") for v in slides.values())
+    ok = [i for i, v in slides.items() if v["status"] == "converted"]
+    bad = [i for i, v in slides.items() if v["status"] != "converted"]
+    assert ok and bad == [3]
+    assert "Ảnh gốc (slide PDF p." in md and "## Slide" in md
+    assert "fig_p002_01" not in md  # trang 2 chép lại cả slide: bỏ hình rời
+    assert "Bản chuyển tự động (PDF p.4" in md or "Bản chuyển tự động (trang" in md  # trang 4: ảnh + bản gập

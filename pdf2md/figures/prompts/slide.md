@@ -15,6 +15,10 @@ How to write each element:
   becomes one line "cause → result" (keep rows as rows, do not turn them into columns).
 - Labels placed on a decorative shape (zigzag line, circle, puzzle, pencil, icons) with no arrows between them
   → a plain bullet list in reading order, with no arrows.
+- A column of separate items marked by dots, chevrons or a dashed side line (a list of points, criteria or
+  conditions) → a plain bullet list, one item per bullet. It is NOT a flow: never join the items with "→".
+- A grid of boxes with a title bar and column headings → a simple Markdown table (one column per heading),
+  or one "####" heading per column with its items as bullets. Keep every heading with its own items.
 - Real tables (rows and columns of data, calculations, Dr/Cr entries) → a simple Markdown pipe table
   (| a | b |). No HTML, no colours, no styles, no merged cells; leave a cell empty if it is empty.
 - Annotation bubbles / side notes that point at a word or a paragraph → put the note in italics in brackets

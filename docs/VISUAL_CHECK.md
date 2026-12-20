@@ -32,7 +32,7 @@ Công cụ: `vc.py export <trang,...>` (scratchpad) → `pages/p<N>.png` + `p<N>
 | 16 | diagram | Nhỏ | Đủ chữ; tiêu đề 3 / 3.2 / 3.2.2 bị đảo, quan hệ sơ đồ trái mất (MinerU) |
 | 23 | diagram | Nhỏ | Đúng cấu trúc; tên nhóm "Influences on ethics/Outcomes" tự đặt |
 | 28 | diagram | **Sai** | Sơ đồ bịa cả quy trình "Audit planning… Identify… Recommendation" không có trong hình; "Exam focus" lặp |
-| 33 | sổ lạ | Đúng | Ghi chú bên lề thành đoạn riêng, đủ chữ |
+| 33 | số lạ | Đúng | Ghi chú bên lề thành đoạn riêng, đủ chữ |
 | 34 | số lạ | Nhỏ | Đủ chữ; ô chú thích xuống dòng vụn |
 | 43 | ngẫu nhiên | Nhỏ | Mất "The pr" đầu câu ("oposed decrease…") |
 | 44 | sơ đồ | Sai (cấu trúc) | Bảng tóm tắt chương bị dàn phẳng: tiêu đề cột tách khỏi danh sách (MinerU) |

@@ -69,3 +69,13 @@ Các đợt sau soát trên bản mới (sau figures5).
 | 178 | Công thức Cost model thành chuỗi Mermaid dọc, mất dấu = và − | Công thức một dòng; thanh xám = dấu |
 | 196 | Luồng 4 hàng (nhãn + giải thích) + dòng thời gian bị tóm thành bảng 3 dòng bịa "Category/Value", mất gần hết nội dung | Luồng hàng "**Nhãn** — giải thích" + ↓; dòng thời gian một dòng; độ phủ ≥ 80% |
 | 212 | 2 trường hợp (Finite/Infinite useful life) bị nối thành 1 chuỗi, nhãn nằm sai ô | Mũi tên có nhãn = trường hợp riêng: "**nhãn** → ô" |
+
+## Quyết định sau lượt góp ý sơ đồ (v3)
+
+- Người dùng chọn **clone SVG từ lớp vector PDF** (miễn phí, CPU) thay cho VLM viết lại và thay cho bảng lưới
+  (p16 dạng bảng bị chê). Bước `layout`: SVG trước cho trang sơ đồ; bảng HTML trước chỉ khi trang chỉ có bảng.
+- Đã xác nhận: SVG inline hiển thị tốt trong Obsidian.
+- Kết quả cả sách: 207 trang SVG + 1 trang bảng / 217 trang có sơ đồ; 9 trang chưa clone (5 ít nét vẽ,
+  4 chữ nằm trong ảnh) giữ bản VLM cũ.
+- Đã kiểm bằng mắt: p4, p16, p57, p92, p102, p129, p160 (bảng), p178, p196, p212, p226, p737 (chữ xoay).
+- Còn biết: chữ dính khi PDF thiếu dấu cách ("thefinancial", p226).

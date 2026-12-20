@@ -45,6 +45,22 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
   báo người dùng bản tóm tắt.
 - Người dùng bận học SBR: chỉ báo khi có kết quả đáng kể hoặc cần quyết định; tóm tắt ngắn, tiếng Việt.
 
+## Xử lý khi kernel kẹt (queued/running quá lâu)
+
+Ghi giờ đẩy kernel vào mục Trạng thái. Nếu kernel `queued` ≥ 3 giờ, hoặc `running` lâu hơn
+`time_budget_hours` + 1 giờ, thì tìm nguyên nhân ngay, không chờ thêm:
+
+1. `kaggle_ctl.py status` + `KaggleApi.kernels_status` (xem `failureMessage`), `quota_view` (còn quota?
+   `timeReserved`?), `kernels_list(mine=True)` + status từng kernel (kernel khác đang chiếm GPU?).
+2. Thử đẩy một kernel CPU nhỏ (riêng tư, `enable_gpu: false`): chạy ngay → tài khoản bình thường, kẹt ở GPU.
+3. Thử đẩy một kernel GPU nhỏ: lỗi `Maximum batch GPU session count of 2 reached` → đang có 2 phiên GPU
+   (vd lượt cũ + lượt đẩy lại). API **không huỷ được** phiên; chỉ người dùng huỷ trên web.
+4. Xử lý: tự làm được thì làm (đẩy lại 1 lần, đổi máy GPU, giảm việc). Cần người dùng (huỷ phiên, xác minh
+   tài khoản, cấp quyền) thì nhắn ngay bằng tiếng Việt: nguyên nhân, đúng thao tác cần làm (link kernel,
+   bản nào cần huỷ). Đẩy lại kernel đang queued sẽ tạo phiên thứ hai — chỉ làm khi chắc còn chỗ, nếu không
+   bảo người dùng huỷ bản cũ trước.
+5. Ghi nguyên nhân và cách xử lý vào Nhật ký.
+
 ## Trạng thái
 
 - Scheduled task `trig_01K8DX8YFZBY1bEL7EPbSunK` thức dậy mỗi 3 giờ (phút 52) để nối tiếp; tắt khi đạt mục tiêu.
@@ -68,3 +84,4 @@ dung, nửa phải khung "Your Notes" có dòng kẻ; mỗi trang có dòng "You
 | 1 | 2026-12-19 | 2683f83 | 58 phút (Marker 110 s; 41 hình × ~80 s). 3/30 trang bị Marker nhận cả slide thành 1 hình (mất chữ); 30/41 hình là logo/biểu tượng nhỏ, VLM bịa nội dung từ văn bản xung quanh; mmdc không mở được Chrome nên 13 sơ đồ bị loại oan; 2 hình hết bộ nhớ GPU; tiêu đề "## 130 Your Notes" không bị lọc | → lượt 2 |
 | 2 | 2026-12-19 | db46d89 (NHẦM: bản cũ) | 58 phút; kernel gắn bản code cũ vì chạy trước khi Kaggle xử lý xong phiên bản mới → như lượt 1, riêng mmdc đã chạy (14 sơ đồ chuyển được). Đã sửa kaggle_ctl: chờ phiên bản mới + kernel tự dừng nếu sai VERSION | Bỏ hình nhỏ (logo, biểu tượng: cạnh < 160 px hoặc < 20 000 px²); trang bị nhận cả thành hình → VLM chép lại trang có đối chiếu lớp chữ PDF (đủ ≥85% chữ, không có số lạ), không đạt thì dùng nguyên lớp chữ; chặn câu trả lời dài cho hình không có chữ; mmdc lỗi môi trường → kiểm tra cơ bản + cài thư viện Chrome; thu nhỏ ảnh theo max_pixels; lọc tiêu đề bắt đầu bằng số trang |
 | MinerU 2 | 2026-12-19 | ca0c2a0 | 46 phút (MinerU 109 s; 17 hình, ~350 s mỗi hình cần VLM). Độ phủ 98,5%, 3 số lạ. Hình: 10 logo bỏ đúng; 4 "hình" là dòng kẻ/dòng chấm để viết và cả khung "Your Notes" → VLM sinh hàng nghìn thẻ <div> rỗng (nguyên nhân chậm); ảnh bìa thành phố bị coi là sơ đồ → "Not a diagram"; sơ đồ không chữ p312 thử 2 lần rồi giữ ảnh. Chữ: ô bảng dính liền ("fullfair", "S'sshares"), "&#x27;" thành số "27"; tiêu đề chỉ có số ("5.3") tách khỏi phần chữ | Bỏ vùng dòng kẻ trống (xám, ≤8 màu, ≥93% nét là đường ngang, ≤2 chữ) và dải mỏng (< 40 px) không gọi VLM; ảnh chụp "rõ ràng" (ít vùng phẳng) được nới ngưỡng màu/đường thẳng; hình không có chữ nào → giữ ảnh, không gọi VLM; giới hạn token theo số chữ trong hình (384 + 24/chữ); câu trả lời "Not a diagram"/rỗng → lỗi; tách chữ dính liền bằng lớp chữ PDF; làm sạch HTML bảng MinerU; gộp tiêu đề chỉ có số với dòng sau; ghi thời gian từng hình |
+| MinerU 3 | 2026-12-19→20 | c15b135 | Kẹt `queued` > 9 giờ. Nguyên nhân: lượt gốc (19:21 UTC) và lượt đẩy lại (01:00 UTC) đều chờ GPU, đủ 2 phiên GPU tối đa; API không huỷ được. Người dùng đã huỷ Version 4 trên web (03:5x UTC); bản 5 vẫn chờ | Thêm mục "Xử lý khi kernel kẹt" (≥ 3 giờ → tìm nguyên nhân, báo người dùng nếu cần) |

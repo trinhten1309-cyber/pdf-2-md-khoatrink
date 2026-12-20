@@ -18,7 +18,9 @@ from pathlib import Path
 
 from .engines.base import PAGE_MARK_RE, read_blocks
 from .figures.convert import clean_html
-from .figures.types import CONVERTED, DECOR, DESCRIBED, PHOTO, Figure, FigureResult
+from .figures.types import CALLOUT, CHART, CONVERTED, DECOR, DESCRIBED, DIAGRAM, PHOTO, TABLE, Figure, FigureResult
+
+LAYOUT_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
 from .pages import (Page, join_pages, level_headings_by_numbering, normalize_headings, page_marker,
                     process_pages, split_pages)
 from .photos import image_link, original_block, render_photo
@@ -195,21 +197,34 @@ def replace_slide_pages(raw: str, good: dict[int, dict]) -> str:
 
 
 def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, FigureResult],
-           book_name: str, slides: dict[int, dict] | None = None) -> Path:
+           book_name: str, slides: dict[int, dict] | None = None, layouts: dict[int, dict] | None = None) -> Path:
     raw = (work_dir / "book_raw.md").read_text(encoding="utf-8")
     figures = {f.id: f for f in load_figures(work_dir)}
     printed = json.loads((work_dir / "pages.json").read_text(encoding="utf-8"))
     pcfg = cfg.get("pages", {})
     slides = slides or {}
-    good = {i: s for i, s in slides.items() if s.get("status") == "converted" and s.get("output")}
+    layouts = layouts or {}
+    # Trang clone bố cục (chữ lấy thẳng từ PDF) được ưu tiên hơn bản chép lại bằng VLM.
+    good = {i: s for i, s in slides.items() if s.get("status") == "converted" and s.get("output") and i not in layouts}
     if good:
         raw = replace_slide_pages(raw, good)
+
+    layout_fig: dict[int, str] = {}  # trang → hình (sơ đồ/bảng đầu tiên) được thay bằng bảng clone
+    for fid in FIG_TOKEN_RE.findall(raw):
+        f, r = figures.get(fid), results.get(fid)
+        if f and r and f.page in layouts and f.page not in good and r.kind in LAYOUT_KINDS:
+            layout_fig.setdefault(f.page, fid)
 
     def fig_sub(m: re.Match) -> str:
         fid = m.group(1)
         fig = figures.get(fid)
         if not fig:
             return ""
+        if fig.page in layout_fig and (r := results.get(fid)) is not None and r.kind in LAYOUT_KINDS:
+            if layout_fig[fig.page] != fid:
+                return ""  # bảng clone đã gồm cả trang sơ đồ
+            lay = layouts[fig.page]
+            return lay["html"] + "\n\n" + original_block(lay.get("image") or fig.image, f"slide PDF p.{fig.page + 1}")
         uncertain = fig.page in slides and fig.page not in good
         return render_figure(fig, results.get(fid), cfg, output_dir, uncertain=uncertain)
 

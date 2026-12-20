@@ -4,6 +4,7 @@
   ocr       chỉ bước 0–2 (router, batch, engine)
   collect   bước 4: gộp batch, tách hình
   figures   bước 3: phân loại + chuyển hình (dùng sau khi sửa overrides.yaml)
+  layout    bước 3f-a: clone bố cục sơ đồ/bảng thành bảng HTML (CPU, từ lớp vector PDF)
   slides    bước 3f: chép lại cả slide cho trang có sơ đồ/bảng/biểu đồ
   render    dựng lại book.md + report.html từ kết quả đã có
   route     in quyết định của router cho một file
@@ -43,7 +44,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     ap = argparse.ArgumentParser(prog="pdf2md", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["run", "ocr", "collect", "figures", "slides", "render", "route", "zip", "samples"])
+    ap.add_argument("command", choices=["run", "ocr", "collect", "figures", "layout", "slides", "render", "route", "zip", "samples"])
     ap.add_argument("-c", "--config", default="config.yaml")
     ap.add_argument("-i", "--input", help="đè input_pdf trong config")
     ap.add_argument("-o", "--output", help="đè output_dir trong config")
@@ -66,6 +67,8 @@ def main(argv: list[str] | None = None) -> None:
         pipeline.step_ocr(cfg, parse_pages(args.pages))
     elif args.command == "collect":
         pipeline.step_collect(cfg)
+    elif args.command == "layout":
+        pipeline.step_layout(cfg)
     elif args.command == "slides":
         pipeline.step_slides(cfg)
         pipeline.step_render(cfg)

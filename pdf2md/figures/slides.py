@@ -139,7 +139,8 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
     if scfg.get("messy_min_breaks") and raw_path.exists():
         page_kind = {f.page for f in figures if (r := results.get(f.id)) is not None and r.kind == PAGE}
         pages |= messy_pages(raw_path.read_text(encoding="utf-8"), int(scfg["messy_min_breaks"])) - page_kind
-    pages = sorted(pages)
+    from .layout import good_layouts
+    pages = sorted(pages - set(good_layouts(work_dir)))  # trang đã clone bố cục (CPU) không cần VLM
     only = scfg.get("only_pages")
     if only:
         pages = [p for p in pages if p + 1 in set(only)]

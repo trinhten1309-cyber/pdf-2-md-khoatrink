@@ -1,0 +1,392 @@
+"""Bước 3f-a – "Clone bố cục": dựng bảng HTML trơn từ lớp vector của PDF, KHÔNG dùng VLM.
+
+Slide học (SBR) vẽ sơ đồ bằng khung chữ nhật có chữ thật bên trong. Code đọc thẳng vị trí khung,
+chữ (kèm in đậm), mũi tên nhỏ và dấu "=" / "−" vẽ bằng thanh xám, rồi xếp chúng vào một lưới:
+mỗi khung là một ô, khung trải nhiều hàng/cột thành rowspan/colspan. Không có chữ nào do model đoán
+nên không thể bịa; bố cục giống slide (bỏ màu).
+
+Chỉ nhận trang có dạng lưới rõ ràng (bảng, khung xếp hàng/cột, công thức khung). Sơ đồ tự do (vòng
+tròn, mũi tên cong, nhãn rải rác) bị từ chối để bước chép lại bằng VLM (slides.py) xử lý.
+
+Cần `pymupdf` (khung, chữ xoay) và `pdfplumber` (tách từ theo khoảng cách ký tự).
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+from pathlib import Path
+
+NOTES_X = 272          # slide có cột "Your Notes" bên phải từ x≈274 pt
+HEADER_Y = 30          # dòng đầu trang (tên chương + số trang)
+MIN_FILL = 0.45        # tỉ lệ ô có nội dung tối thiểu của lưới
+MAX_FREE_IN_REGION = 1  # khối chữ nằm ngoài khung nhưng trong vùng sơ đồ: nhiều hơn → sơ đồ tự do
+
+
+def _rect(x0, y0, x1, y1):
+    import pymupdf as fitz
+    return fitz.Rect(x0, y0, x1, y1)
+
+
+def _shapes(pg, x_max: float):
+    import pymupdf as fitz
+    boxes, bars, arrows, eqs = [], [], [], []
+    for d in pg.get_drawings():
+        r = d["rect"]
+        if r.width > 0.9 * pg.rect.width and r.height > 0.9 * pg.rect.height:
+            continue
+        if r.x0 >= x_max - 1 or r.y1 < HEADER_Y:
+            continue
+        kinds = {it[0] for it in d["items"]}
+        fill = d.get("fill")
+        if fill and kinds <= {"re"} and r.height < 8 and 5 < r.width < 22:
+            (eqs if len({round(it[1].y0) for it in d["items"]}) >= 2 else bars).append(fitz.Rect(r))
+            continue
+        if (fill and kinds == {"l"} and len(d["items"]) >= 5 and min(r.width, r.height) < 12
+                and max(r.width, r.height) < 40):
+            arrows.append((fitz.Rect(r), "↓" if r.height >= r.width else "→"))
+            continue
+        if r.width < 15 or r.height < 8 or not (fill or d.get("color")):
+            continue
+        if r.y0 < 90 and r.height < 20 and r.width > 150:  # thanh tiêu đề mục (đã có trong chữ của trang)
+            continue
+        # khung chữ nhật, hoặc chữ nhật bo góc (đoạn thẳng + cung). Đa giác toàn đoạn thẳng (mũi tên to,
+        # chevron, SBR p212) không phải khung.
+        n_c = sum(1 for it in d["items"] if it[0] == "c")
+        n_l = sum(1 for it in d["items"] if it[0] == "l")
+        if kinds <= {"re", "qu"} or (kinds == {"l", "c"} and n_c == 4 and n_l <= 4 and r.width > 30 and r.height > 10):
+            boxes.append(fitz.Rect(r))
+    uniq = []
+    for r in sorted(boxes, key=lambda r: r.get_area()):
+        if not any(max(abs(r.x0 - u.x0), abs(r.y0 - u.y0), abs(r.x1 - u.x1), abs(r.y1 - u.y1)) < 3 for u in uniq):
+            uniq.append(r)
+    boxes = [b for b in uniq if not any(o != b and b.contains(o) for o in uniq)]  # bỏ khung nền
+    ops = [(e, "=") for e in eqs]
+    seen = []
+    for b in bars:
+        if not any(abs(b.x0 - s.x0) < 2 and abs(b.y0 - s.y0) < 1 for s in seen):
+            seen.append(b)
+    for b in seen:
+        below = [o for o in seen if o is not b and abs(o.x0 - b.x0) < 2 and 0 < o.y0 - b.y0 < 7]
+        above = [o for o in seen if o is not b and abs(o.x0 - b.x0) < 2 and 0 < b.y0 - o.y0 < 7]
+        if below:
+            ops.append((b | below[0], "="))
+        elif not above:
+            ops.append((b, "−"))
+    return boxes, ops, arrows
+
+
+def _words(pg, ppg, x_max: float):
+    """(rect, chữ, đậm, cỡ) của từng từ. Chữ in dọc lấy cả dòng từ PyMuPDF (đọc đúng chiều); chữ ngang
+    tách từ bằng pdfplumber (PDF này không có ký tự cách: PyMuPDF dính chữ 'Thegainorloss')."""
+    import pymupdf as fitz
+    out = []
+    for b in pg.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            if abs(ln["dir"][0]) > 0.5:
+                continue
+            r = fitz.Rect(ln["bbox"])
+            text = "".join(sp["text"] for sp in ln["spans"]).strip()
+            if text and r.x0 < x_max and r.y1 >= HEADER_Y:
+                bold = any(sp["flags"] & 16 or "bold" in sp["font"].lower() for sp in ln["spans"])
+                out.append((r, text, bold, ln["spans"][0]["size"]))
+    rot = [w[0] for w in out]
+    upright = ppg.filter(lambda o: o.get("object_type") != "char" or not any(
+        r.contains(fitz.Point((o["x0"] + o["x1"]) / 2, (o["top"] + o["bottom"]) / 2)) for r in rot))
+    for w in upright.extract_words(x_tolerance=1.5, extra_attrs=["fontname", "size"]):
+        r = _rect(w["x0"], w["top"], w["x1"], w["bottom"])
+        if r.x0 < x_max and r.y1 >= HEADER_Y:
+            out.append((r, w["text"], "bold" in w["fontname"].lower(), w["size"]))
+    return out
+
+
+def cell_text(words) -> str:
+    """Chữ của một ô: giữ in đậm (<b>), xuống dòng (<br>) trước gạch đầu dòng và trước dòng mới viết
+    hoa trong khối căn trái (bút toán Dr/Cr, danh sách); dòng ngắt do tràn khung thì nối bằng dấu cách."""
+    lines: list[list] = []
+    for w in sorted(words, key=lambda w: (w[0].y0, w[0].x0)):
+        if lines and abs(lines[-1][0] - w[0].y0) < 3:
+            lines[-1][1].append(w)
+        else:
+            lines.append([w[0].y0, [w]])
+    rendered = []
+    for _, ws in lines:
+        ws.sort(key=lambda w: w[0].x0)
+        parts, bold = [], False
+        for w in ws:
+            t = html.escape(w[1])
+            if w[2] and not bold:
+                t = "<b>" + t
+            if not w[2] and bold:
+                parts[-1] += "</b>"
+            bold = w[2]
+            parts.append(t)
+        if bold:
+            parts[-1] += "</b>"
+        rendered.append((ws[0][0].x0, " ".join(parts).replace("</b> <b>", " ")))
+    left = len(rendered) > 1 and max(r[0] for r in rendered) - min(r[0] for r in rendered) < 3
+    out = ""
+    for i, (_x0, t) in enumerate(rendered):
+        plain = re.sub(r"^(?:<b>|\()+", "", t)
+        if i == 0:
+            out = t
+        elif plain.startswith(("•", "–", "-")) or (left and plain[:1].isupper()):
+            out += "<br>" + t
+        else:
+            out += " " + t
+    return out
+
+
+def _move_badges(cells: list[dict]) -> None:
+    """Số thứ tự trong hình tròn ("02") nằm ở mép dưới khung trên được gán nhầm vào khung trên
+    (SBR p21: "01 What is the real issue? 02"). Số đứng cuối khung → chuyển sang đầu khung ngay dưới."""
+    for c in cells:
+        ws = sorted(c["words"], key=lambda w: (w[0].y0, w[0].x0))
+        if len(ws) < 2 or not re.fullmatch(r"0?\d{1,2}", ws[-1][1]) or ws[-1][0].y0 < ws[-2][0].y1 - 1:
+            continue
+        badge = ws[-1]
+        below = [o for o in cells if o is not c and o["rect"].y0 >= c["rect"].y1 - 15
+                 and o["rect"].x0 < c["rect"].x1 and o["rect"].x1 > c["rect"].x0]
+        if below:
+            c["words"].remove(badge)
+            min(below, key=lambda o: o["rect"].y0)["words"].append(
+                (badge[0].__class__(badge[0].x0, -1e6, badge[0].x1, -1e6 + 1), badge[1], badge[2], badge[3]))
+
+
+def _cluster(vals: list[float], tol: float) -> list[float]:
+    vals = sorted(vals)
+    groups = [[vals[0]]]
+    for v in vals[1:]:
+        if v - groups[-1][0] <= tol:  # so với mép đầu nhóm: không nối chuỗi 80→85→90→95 thành một mép
+            groups[-1].append(v)
+        else:
+            groups.append([v])
+    return [sum(g) / len(g) for g in groups]
+
+
+def _nearest(edges: list[float], v: float) -> int:
+    return min(range(len(edges)), key=lambda i: abs(edges[i] - v))
+
+
+def _known(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _grid(cells: list[dict], tol_y: float, tol_x: float = 7) -> tuple[str | None, str, float]:
+    xs = _cluster([v for c in cells for v in (c["rect"].x0, c["rect"].x1)], tol_x)
+    ys = _cluster([v for c in cells for v in (c["rect"].y0, c["rect"].y1)], tol_y)
+    grid: dict[tuple[int, int], dict] = {}
+    for c in sorted(cells, key=lambda c: (c["rect"].y0, c["rect"].x0)):
+        r = c["rect"]
+        r0, r1, c0, c1 = _nearest(ys, r.y0), _nearest(ys, r.y1), _nearest(xs, r.x0), _nearest(xs, r.x1)
+        nr, nc = len(ys) - 1, len(xs) - 1
+        r0, c0 = min(r0, nr - 1), min(c0, nc - 1)
+        r1, c1 = min(max(r1, r0 + 1), nr), min(max(c1, c0 + 1), nc)
+        slots = [(i, j) for i in range(r0, r1) for j in range(c0, c1)]
+        if any(s in grid for s in slots):
+            if c.get("sym"):
+                continue  # mũi tên/dấu đè lên ô: bỏ ký hiệu, giữ ô
+            other = grid[next(s for s in slots if s in grid)]
+            return None, f"hai ô chồng nhau: {c.get('text', '')[:30]!r} / {other.get('text', other.get('sym'))[:30]!r}", 0
+        for s in slots:
+            grid[s] = c
+        c["span"] = (r0, r1, c0, c1)
+    cells = [c for c in cells if "span" in c]
+    nrows, ncols = len(ys) - 1, len(xs) - 1
+    # cột/hàng "mỏng" không ô nào bắt đầu ở đó (mép khung lệch nhau vài pt): gộp vào cột/hàng trước
+    keep_c = [j for j in range(ncols) if j == 0 or any(c["span"][2] == j for c in cells)]
+    keep_r = [i for i in range(nrows) if i == 0 or any(c["span"][0] == i for c in cells)]
+    cmap = {j: max(k for k, kj in enumerate(keep_c) if kj <= j) for j in range(ncols)}
+    rmap = {i: max(k for k, ki in enumerate(keep_r) if ki <= i) for i in range(nrows)}
+    grid = {}
+    for c in cells:
+        r0, r1, c0, c1 = c["span"]
+        c["span"] = (rmap[r0], rmap[r1 - 1] + 1, cmap[c0], cmap[c1 - 1] + 1)
+        for i in range(c["span"][0], c["span"][1]):
+            for j in range(c["span"][2], c["span"][3]):
+                grid[(i, j)] = c
+    nrows, ncols = len(keep_r), len(keep_c)
+    rows, used = [], 0
+    for i in range(nrows):
+        tds = []
+        for j in range(ncols):
+            c = grid.get((i, j))
+            if c is None:
+                tds.append("<td></td>")
+                continue
+            r0, r1, c0, c1 = c["span"]
+            if (i, j) != (r0, c0):
+                continue
+            attrs = (f' rowspan="{r1 - r0}"' if r1 - r0 > 1 else "") + (f' colspan="{c1 - c0}"' if c1 - c0 > 1 else "")
+            tds.append(f"<td{attrs}>{c.get('sym') or c['text']}</td>")
+        if any(td != "<td></td>" for td in tds):
+            rows.append("<tr>" + "".join(tds) + "</tr>")
+    covered = sum(1 for i in range(nrows) for j in range(ncols) if (i, j) in grid)
+    fill = covered / max(1, nrows * ncols)
+    return "<table>\n" + "\n".join(rows) + "\n</table>", f"{len(rows)}x{ncols}", fill
+
+
+def clone_page(pg, ppg, known_text: str = "") -> dict:
+    """Dựng bảng HTML cho phần sơ đồ của một trang. `known_text`: chữ của trang đã có ngoài hình
+    (Markdown của MinerU) — khối chữ tự do quanh sơ đồ mà chưa có ở đó (vd dòng thời gian) được đưa vào
+    bảng để không mất chữ. Trả về {"accepted", "html", "info", "reasons"}."""
+    import pymupdf as fitz
+    raw = ppg.extract_words()
+    has_notes = any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in raw)
+    x_max = NOTES_X if has_notes else pg.rect.width
+    boxes, ops, arrows = _shapes(pg, x_max)
+    res = {"accepted": False, "html": None, "info": "", "reasons": []}
+    if len(boxes) < 2:
+        res["reasons"].append("ít hơn 2 khung")
+        return res
+    region = fitz.Rect(boxes[0])
+    for b in boxes[1:] + [o[0] for o in ops]:
+        region |= b
+    arrows = [a for a in arrows if region.contains(a[0])]
+
+    def between(r):  # dấu "=" / "−" thật nằm giữa hai khung cùng hàng (không phải ô cửa sổ của hình vẽ)
+        mid = (r.y0 + r.y1) / 2
+        side = [b for b in boxes if b.y0 - 2 <= mid <= b.y1 + 2]
+        return (any(0 <= r.x0 - b.x1 < 15 for b in side) and any(0 <= b.x0 - r.x1 < 15 for b in side))
+    ops = [o for o in ops if between(o[0])]
+    snapped = []
+    for r, sym in ops:  # dấu nằm giữa hàng: lấy đúng chiều cao của khung bên trái để cùng một hàng lưới
+        mid = (r.y0 + r.y1) / 2
+        left = [b for b in boxes if b.y0 - 2 <= mid <= b.y1 + 2 and 0 <= r.x0 - b.x1 < 15]
+        snapped.append((fitz.Rect(r.x0, left[0].y0, r.x1, left[0].y1) if left else r, sym))
+    ops = snapped
+    cells = [{"rect": b, "words": []} for b in boxes]
+    free = []
+    for w in _words(pg, ppg, x_max):
+        c = fitz.Point((w[0].x0 + w[0].x1) / 2, (w[0].y0 + w[0].y1) / 2)
+        inside = [cl for cl in cells if cl["rect"].contains(c)]
+        if inside:
+            min(inside, key=lambda cl: cl["rect"].get_area())["words"].append(w)
+        else:
+            free.append(w)
+    cells = [c for c in cells if c["words"]]
+    if sum(1 for c in cells if sum(1 for w in c["words"] if re.search(r"[A-Za-z]{2}", w[1])) >= 2) < 2:
+        res["reasons"].append("ít hơn 2 khung có chữ")
+        return res
+    blocks: list[dict] = []
+    for w in sorted(free, key=lambda w: (w[0].y0, w[0].x0)):
+        for b in blocks:
+            br = b["rect"]
+            if (w[0].y0 - br.y1 < 0.9 * w[3] and w[0].x0 < br.x1 + 2 * w[3] and w[0].x1 > br.x0 - 2 * w[3]
+                    and w[0].y0 >= br.y0 - 2):
+                b["words"].append(w)
+                b["rect"] |= w[0]
+                break
+        else:
+            blocks.append({"rect": fitz.Rect(w[0]), "words": [w]})
+    known = _known(known_text)
+    in_region, extra = [], []
+    for b in blocks:
+        b["text"] = cell_text(b["words"])
+        center = fitz.Point((b["rect"].x0 + b["rect"].x1) / 2, (b["rect"].y0 + b["rect"].y1) / 2)
+        if region.contains(center):
+            in_region.append(b)
+        elif _known(re.sub(r"<[^>]+>", "", b["text"])) not in known:
+            extra.append(b)  # chữ quanh sơ đồ chưa có trong trang (MinerU coi là ảnh) → đưa vào bảng
+    _move_badges(cells)
+    for c in cells:
+        c["text"] = cell_text(c["words"])
+    if len(in_region) > MAX_FREE_IN_REGION:
+        res["reasons"].append(f"{len(in_region)} khối chữ ngoài khung trong vùng sơ đồ (sơ đồ tự do)")
+        return res
+    all_cells = cells + in_region + extra + [{"rect": r, "sym": s} for r, s in ops + arrows]
+    for tol in (7, 4, 2):
+        table, shape, fill = _grid([dict(c) for c in all_cells], tol)
+        if table:
+            break
+        res["reasons"].append(shape)
+    if not table:
+        return res
+    res.update(html=table, info=f"{shape}, {len(cells)} khung, phủ {fill:.0%}")
+    # Mọi chữ trên trang (trừ đầu trang / cột ghi chú) phải có trong Markdown của trang hoặc trong bảng;
+    # thiếu → có khung không nhận ra (vd khung bo tròn vẽ bằng đường cong, SBR p28) → từ chối.
+    have = _known(re.sub(r"<[^>]+>", " ", table)) + _known(known_text)
+    page_words = {_known(w[1]) for w in _words(pg, ppg, x_max)} - {""}
+    lost = sorted(w for w in page_words if len(w) >= 3 and w not in have)
+    if lost and len(lost) > 0.03 * len(page_words):
+        res["reasons"].append(f"mất {len(lost)} từ của trang, vd: {', '.join(lost[:8])}")
+        return res
+    if fill < MIN_FILL:
+        res["reasons"].append(f"lưới thưa ({fill:.0%} ô có nội dung)")
+        return res
+    res["accepted"], res["reasons"] = True, []
+    return res
+
+
+def layout_dir(work_dir: Path) -> Path:
+    return work_dir / "layout"
+
+
+def load_layouts(work_dir: Path) -> dict[int, dict]:
+    d = layout_dir(work_dir)
+    out = {}
+    if d.exists():
+        for p in d.glob("*.json"):
+            out[int(p.stem)] = json.loads(p.read_text(encoding="utf-8"))
+    return out
+
+
+def good_layouts(work_dir: Path) -> dict[int, dict]:
+    return {i: r for i, r in load_layouts(work_dir).items() if r.get("status") == "converted" and r.get("html")}
+
+
+def page_bodies(raw: str) -> dict[int, str]:
+    from ..engines.base import PAGE_MARK_RE
+
+    parts = re.split(PAGE_MARK_RE, raw)
+    nums = re.findall(PAGE_MARK_RE, raw)
+    return {int(n): body for n, body in zip(nums, parts[1:])}
+
+
+def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Path) -> dict[int, dict]:
+    """Chạy clone bố cục (CPU) cho mọi trang có sơ đồ/bảng/biểu đồ; lưu `_work/layout/<trang từ 0>.json`."""
+    from .slides import SLIDE_KINDS, render_page_image, slide_pages
+
+    lcfg = cfg.get("layout", {})
+    done = load_layouts(work_dir)
+    if not lcfg.get("enabled", True) or not cfg.get("input_pdf"):
+        return done
+    try:
+        import pdfplumber
+        import pymupdf
+    except ImportError as exc:  # noqa: F841
+        print("Bỏ qua clone bố cục: thiếu pymupdf/pdfplumber (pip install pymupdf pdfplumber)", flush=True)
+        return done
+    kinds = set(cfg.get("slides", {}).get("kinds") or SLIDE_KINDS)
+    pages = slide_pages(figures, results, kinds)
+    only = lcfg.get("only_pages")
+    if only:
+        pages = [p for p in pages if p + 1 in set(only)]
+    todo = [p for p in pages if p not in done or lcfg.get("redo")]
+    raw_path = work_dir / "book_raw.md"
+    bodies = page_bodies(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else {}
+    ldir = layout_dir(work_dir)
+    ldir.mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open(cfg["input_pdf"])
+    pl = pdfplumber.open(cfg["input_pdf"])
+    ok = 0
+    for idx in todo:
+        known = re.sub(r"<!-- pdf2md:figure \S+ -->", " ", bodies.get(idx, ""))
+        try:
+            r = clone_page(doc[idx], pl.pages[idx], known)
+        except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
+            r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"]}
+        pl.pages[idx].flush_cache()
+        rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
+               "info": r["info"], "reasons": r["reasons"]}
+        if r["accepted"]:
+            rel = f"assets/slide_p{idx + 1:04d}.jpg"
+            if not (output_dir / rel).exists():
+                render_page_image(cfg["input_pdf"], idx, output_dir / rel, float(lcfg.get("scale", 1.5)))
+            rec["image"] = rel
+            ok += 1
+        (ldir / f"{idx}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        done[idx] = rec
+    print(f"Clone bố cục: {len(pages)} trang có sơ đồ/bảng, làm {len(todo)}, nhận thêm {ok}; "
+          f"tổng nhận {sum(1 for p in pages if done.get(p, {}).get('status') == 'converted')}", flush=True)
+    return done

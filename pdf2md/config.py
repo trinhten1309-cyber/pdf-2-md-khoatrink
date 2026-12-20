@@ -31,6 +31,12 @@ DEFAULTS: dict[str, Any] = {
         "engine_image_dpi": 192,        # DPI ảnh hình do engine cắt ra (Marker: 192)
         "missing_signal": "disagree",   # disagree | abstain: tín hiệu không đo được thì tính thế nào
     },
+    "layout": {                         # bước 3f-a: clone bố cục sơ đồ/bảng từ lớp vector PDF (CPU, không VLM)
+        "enabled": True,
+        "only_pages": None,
+        "redo": False,
+        "scale": 1.5,
+    },
     "slides": {                         # bước 3f: chép lại cả slide cho trang có sơ đồ/bảng/biểu đồ
         "enabled": True,
         "kinds": ["diagram", "chart", "table", "callout"],

@@ -116,13 +116,25 @@ def step_slides(cfg: dict, vlm_factory=None, word_counter=None):
                           word_counter, deadline(cfg))
 
 
+def step_layout(cfg: dict):
+    """Bước 3f-a: clone bố cục sơ đồ/bảng thành bảng HTML từ lớp vector PDF (CPU, không VLM)."""
+    from .figures.layout import process_layouts
+
+    output_dir, work, _ = paths(cfg)
+    if not cfg["figures"]["enabled"]:
+        return {}
+    return process_layouts(cfg, load_figures(work), load_results(work), output_dir, work)
+
+
 def step_render(cfg: dict) -> tuple[Path, Path]:
+    from .figures.layout import good_layouts
     from .figures.slides import load_slides
 
     output_dir, work, name = paths(cfg)
     results = load_results(work) if cfg["figures"]["enabled"] else {}
     slides = load_slides(work) if cfg["figures"]["enabled"] and cfg.get("slides", {}).get("enabled", True) else {}
-    book = render(work, output_dir, cfg, results, name, slides)
+    layouts = good_layouts(work) if cfg["figures"]["enabled"] and cfg.get("layout", {}).get("enabled", True) else {}
+    book = render(work, output_dir, cfg, results, name, slides, layouts)
     figures = load_figures(work)
     runs_file = work / "batch_runs.json"
     runs = json.loads(runs_file.read_text(encoding="utf-8")) if runs_file.exists() else None
@@ -146,6 +158,7 @@ def run_all(cfg: dict, vlm_factory=None, pages: list[int] | None = None) -> tupl
             return box[0]
     try:
         step_figures(cfg, vlm_factory)
+        step_layout(cfg)
         step_slides(cfg, vlm_factory)
     except VLMLoadError as exc:
         # Vẫn dựng sách (hình chưa xử lý giữ nguyên ảnh) để không mất kết quả OCR của phiên này.

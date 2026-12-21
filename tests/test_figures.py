@@ -444,3 +444,12 @@ def test_trouble_scan_pages_picks_tables_and_flagged_text():
     raw = "".join(PAGE_MARK.format(i) + "\n" + body + "\n" for i, body in
                   enumerate(["plain text", "<table><tr><td>1</td></tr></table>", "some ==garbled== words", "clean"]))
     assert trouble_scan_pages(raw, {0, 1, 2}, {}) == {1, 2}
+
+
+def test_scan_number_ok_allows_units_standards_and_month_fractions_only():
+    from pdf2md.figures.slides import scan_number_ok
+
+    code = "($76m / 20 years x 6/12) to $74.1 million (under IAS 16) | $000 | 125"
+    assert scan_number_ok("000", code) and scan_number_ok("16", code) and scan_number_ok("12", code)
+    assert not scan_number_ok("125", code) and not scan_number_ok("20", code)
+    assert not scan_number_ok("12", "Unit 12 costs $12")

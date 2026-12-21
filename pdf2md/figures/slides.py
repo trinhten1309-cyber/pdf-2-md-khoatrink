@@ -109,6 +109,17 @@ def lost_numbers(ocr_text: str, code: str) -> list[str]:
                   if len(n) >= 2 and not any(len(h) == len(n) + 1 and h.startswith(n) for h in have))
 
 
+def scan_number_ok(num: str, code: str) -> bool:
+    """Số bản chép có mà OCR phụ của ảnh trang không đọc ra, nhưng không phải số liệu bịa: đơn vị "$000",
+    số hiệu chuẩn mực ("IAS 16" — OCR hay đọc "lAS 16") và phân số tháng xếp chồng ("x 6/12", p385)."""
+    if not num.strip("0"):
+        return True
+    n = re.escape(num)
+    if re.search(rf"\b(?:IAS|IFRS|IFRIC|SIC)\s?{n}\b", code):
+        return True
+    return num == "12" and re.search(r"\b(?:[1-9]|1[0-2])\s?/\s?12\b", code) is not None
+
+
 def trouble_scan_pages(raw: str, ocr_pages: set[int], scan_lines: dict[str, list[dict]]) -> set[int]:
     """Trang ảnh (từ 0) mà chữ MinerU dễ sai nhất, nên chép lại cả trang bằng VLM (bản chép vẫn được soát với
     OCR phụ): có bảng (bảng không khung hay lệch hàng: p571, p584, p1039), có bảng số dựng được từ dòng OCR, hoặc
@@ -151,6 +162,8 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
             return f"thiếu số có trong ảnh trang: {', '.join(lost[:15])}"
     reference = page_text + "\n" + (ocr_text or "") + "\n" + extra_ref
     nums = invented_numbers(code, reference)
+    if ocr_text and not page_text.strip():
+        nums = [n for n in nums if not scan_number_ok(n, code)]
     if nums:
         return f"có số không có trong trang: {', '.join(nums[:10])}"
     words = invented_words(code, reference)
@@ -174,6 +187,7 @@ def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: 
             res.update(status="converted", output=code.strip())
             return res
         res["errors"].append(f"lần {attempt + 1}: {err}")
+        res["rejected"] = code.strip()  # giữ bản chép bị loại: soát lại bằng CPU khi sửa bước kiểm (recheck_failed)
         prompt = prompts.render("retry", error=err, previous=answer[:4000], original=original)
     return res
 
@@ -209,6 +223,19 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
           flush=True)
     sdir = slides_dir(work_dir)
     sdir.mkdir(parents=True, exist_ok=True)
+    # bản chép bị loại lần trước: kiểm lại bằng bước kiểm hiện tại (CPU, không gọi VLM)
+    for idx in [p for p in pages if done.get(p, {}).get("status") == "failed" and done[p].get("rejected")]:
+        rec = done[idx]
+        lines = scan_lines.get(str(idx)) or []
+        ocr = " ".join(ln["text"] for ln in lines if not ln.get("edge")) if lines else None
+        extra = " ".join(ln["text"] for ln in lines if ln.get("edge"))
+        page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rec["image"], float(scfg.get("scale", 2.0)))
+        if slide_problem(rec["rejected"], page_text, ocr, float(scfg.get("min_coverage", 0.8)), extra) is None:
+            rec.update(status="converted", output=rec.pop("rejected"), rechecked=True)
+            (sdir / f"{idx}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+            if idx in todo:
+                todo.remove(idx)
+            print(f"  trang {idx + 1}: bản chép bị loại trước đây nay đạt khi kiểm lại", flush=True)
     t0 = time.time()
     for i, idx in enumerate(todo, 1):
         if deadline is not None and time.time() > deadline:

@@ -24,6 +24,7 @@ LAYOUT_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
 from .pages import (Page, dedupe_headings, join_pages, level_headings_by_numbering, normalize_headings,
                     page_marker, process_pages, split_pages)
 from .photos import image_link, original_block, render_photo
+from .textfix import bullet_lists
 
 FIG_TOKEN = "<!-- pdf2md:figure {} -->"
 FIG_TOKEN_RE = re.compile(r"<!-- pdf2md:figure (\S+) -->")
@@ -260,7 +261,8 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", _html.unescape(re.sub(r"<[^>]+>", " ", text)).lower())
 
 
-def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: bool = False) -> str:
+def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: bool = False,
+                      outside: list[str] | None = None) -> str:
     """Bỏ các dòng chữ của engine mà sơ đồ clone (SVG/bảng) đã chứa — tránh nội dung sơ đồ hiện hai lần
     (một lần trải phẳng, một lần trong hình). Giữ tiêu đề, dấu hình, dấu trang và chữ nằm ngoài sơ đồ.
 
@@ -268,8 +270,10 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
     thiếu dấu cách như "thefinancial") có trong chữ của bản clone; dòng 1–2 từ thì phải khớp nguyên dòng.
     `mark`: chèn vào chỗ dòng đầu tiên bị bỏ (vị trí sơ đồ trong trang), hoặc cuối trang nếu không bỏ dòng nào.
     `bag`: bảng dựng từ OCR — engine trải bảng theo thứ tự khác ("Intangible assets 23 388 Current assets…"), nên
-    dòng có mọi từ/số đều nằm trong bảng cũng bị bỏ."""
+    dòng có mọi từ/số đều nằm trong bảng cũng bị bỏ.
+    `outside`: các dòng chữ PDF nằm ngoài bản clone — dòng Markdown trùng chúng luôn được giữ."""
     target = _norm(clone_html)
+    out_text = "".join(_norm(t) for t in outside or ())  # nối liền: đoạn nhiều dòng PDF vẫn khớp
     table_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower())) if bag else set()
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
@@ -320,6 +324,9 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
         else:
             n = "".join(words)
             dup = len(n) >= 4 and n in target
+        n_line = _norm(re.sub(r"^(?:[-*•▪❖]\s+|\d+\.\s+)", "", s))
+        if dup and len(n_line) >= 4 and n_line in out_text:
+            dup = False  # chữ này cũng nằm ngoài sơ đồ (gạch đầu dòng phía trên hình)
         if dup:
             drop()
             dropped_prev = True
@@ -332,14 +339,16 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
 
 
 def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] | None = None,
-                        bags: set[int] | None = None) -> str:
+                        bags: set[int] | None = None, outside: dict[int, list[str]] | None = None) -> str:
     marks = marks or {}
+    outside = outside or {}
     bags = bags or set()
     parts = re.split(PAGE_MARK_RE, raw)  # [trước trang đầu, số, nội dung, số, nội dung, ...]
     for i in range(1, len(parts) - 1, 2):
         idx = int(parts[i])
         if idx in pages:
-            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx), idx in bags)
+            parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx), idx in bags,
+                                              outside.get(idx))
     out = [parts[0]]
     for i in range(1, len(parts) - 1, 2):
         out += [PAGE_MARK.format(parts[i]), parts[i + 1]]
@@ -370,7 +379,8 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
     if layout_fig or vector:
         raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in set(layout_fig) | vector},
                                   {p: vmark.format(p) for p in vector},
-                                  {p for p in vector if layouts[p].get("source") == "scan" and layouts[p].get("kind") == "table"})
+                                  {p for p in vector if layouts[p].get("source") == "scan" and layouts[p].get("kind") == "table"},
+                                  {p: layouts[p].get("outside") or [] for p in set(layout_fig) | vector})
         for p in vector:
             raw = raw.replace(vmark.format(p), layouts[p]["html"] + "\n\n"
                               + original_block(layouts[p].get("image") or "", f"slide PDF p.{p + 1}"), 1)
@@ -397,6 +407,7 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
     md = re.sub(PAGE_MARK_RE, page_sub, md)
     if pcfg.get("dedupe_headings", True):
         md = dedupe_headings(md)
+    md = bullet_lists(md)
     md = re.sub(r"\n{3,}", "\n\n", md).strip() + "\n"
     out = output_dir / f"{book_name}.md"
     out.write_text(md, encoding="utf-8")

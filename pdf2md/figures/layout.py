@@ -589,6 +589,8 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
            f'max-width:{(region.width + 2 * pad) * 2.6:.0f}px" font-family="Arial, Helvetica, sans-serif">'
            + "".join(shapes) + '<g fill="#111">' + "".join(texts) + "</g></svg>")
     res.update(accepted=True, html=svg, info=f"SVG {len(drawings)} nét, {len(blocks)} khối chữ, {len(svg)} ký tự")
+    # Chữ trang nằm ngoài SVG: bước render giữ các dòng này dù SVG có cùng chữ (p178 "• Cost model" trên sơ đồ).
+    res["outside"] = [line_text(l) for (_, b), k in zip(cands, keep) if not k for l in b]
     return res
 
 
@@ -804,6 +806,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
                "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"],
                "source": "vector" if idx in vector else "figure"}
+        if r["accepted"] and r.get("outside"):
+            rec["outside"] = r["outside"]
         if r["accepted"]:
             rel = f"assets/slide_p{idx + 1:04d}.jpg"
             if not (output_dir / rel).exists():

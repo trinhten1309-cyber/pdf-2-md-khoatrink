@@ -139,3 +139,21 @@ và chọn clone SVG.
 Kiểm chéo bản v5: 311 SVG + 1 bảng; 0 trang SVG còn chữ MinerU trùng; mọi từ ≥5 chữ cái của PDF trên trang SVG
 đều có trong Markdown; tiêu đề có số chỉ mất bản lặp đầu trang (p467, p706, p872) hoặc tiêu đề rác
 ("1 7 Operating"). Chưa bắt: p44 (1 hàng cạnh nhau), 69 trang MinerU ra bảng (giữ bảng Markdown).
+
+## Đợt 3 (bản v5 → v6, 2026-12-21)
+
+Cách soát: ảnh đôi (trang PDF | Markdown đã hiển thị), Claude xem từng ảnh. 9 Đúng, 5 Nhỏ, 0 Sai sau sửa.
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p178 | Sai → Đúng | Mất 2 gạch đầu dòng "Cost model / Fair value model" phía trên sơ đồ: bước bỏ chữ trùng SVG xoá cả chữ nằm ngoài sơ đồ. Sửa: layout ghi `outside` (dòng PDF không đưa vào SVG), render giữ dòng trùng chúng. |
+| p188 | Nhỏ → Đúng | Chữ dính trong SVG ("shouldbereclassified", "revaluationreservewithinequity"): pdfplumber nối từ ở dòng căn đều. Sửa 5928646 (17 dòng cả sách). |
+| p195, p196, p211, p228, p256, p275, p287 | Đúng | |
+| p224 | Nhỏ | Hình mũi tên nối khác bản gốc, nội dung đủ. |
+| p238 | Đúng | Tiêu đề lặp "Example 8 (Answer)", "5.3.1" bị gộp (chủ ý). |
+| p239 | Nhỏ | Tiêu đề bảng MinerU lệch cột ("Carrying amount Impairment loss($m)"); số liệu đúng. |
+| p243 | Nhỏ | "❖ Fair value method" lần đầu là chữ thường, lần sau là tiêu đề đậm. |
+| p285 | Nhỏ | Trang bìa chương thành khung `[!note]` thay vì tiêu đề. |
+
+Thêm: dòng "• A • B" (engine nối nhiều gạch đầu dòng) tách thành danh sách Markdown `- A` / `- B`
+(`textfix.bullet_lists`; 25 dòng nối, ~230 dòng "•" cả sách). Từ đợt 4 soát trên bản v6.

@@ -197,3 +197,13 @@ def test_strip_cloned_text_places_vector_clone_and_handles_badge_headings():
     assert "#### 3 Financing category" in out  # chỉ là một phần câu trong sơ đồ, không phải ô riêng
     assert out.index("classified:") < out.index("<!-- here -->")
     assert strip_cloned_text("Nothing here\n", svg, "<!-- here -->").rstrip().endswith("<!-- here -->")
+
+
+def test_strip_cloned_text_keeps_lines_also_outside_the_diagram():
+    from pdf2md.merge import strip_cloned_text
+    svg = "<svg><g><text>Cost model</text></g><g><text>Fair value model</text></g></svg>"
+    body = "\nAfter recognition, entities may choose either:\n\n- Cost model\n- Fair value model\n"
+    kept = strip_cloned_text(body, svg, outside=["After recognition, entities may choose either:",
+                                                  "• Cost model", "• Fair value model"])
+    assert "- Cost model" in kept and "- Fair value model" in kept
+    assert "- Cost model" not in strip_cloned_text(body, svg)

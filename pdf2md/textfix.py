@@ -83,3 +83,18 @@ def split_joined_words(md: str, vocab: set[str]) -> str:
             continue
         out.append("".join(p if _TAG_RE.fullmatch(p) else fix_text(p) for p in _TAG_RE.split(line)))
     return "\n".join(out)
+
+
+_BULLET_RUN_RE = re.compile(r"\s+•\s+(?=\S)")
+
+
+def bullet_lists(md: str) -> str:
+    """Dòng bắt đầu bằng "•" thành mục danh sách Markdown; nhiều gạch đầu dòng engine nối vào một dòng
+    ("• Cost model • Fair value model") được tách mỗi mục một dòng."""
+    out = []
+    for line in md.split("\n"):
+        if line.startswith("• "):
+            out.append("\n".join("- " + p.strip() for p in _BULLET_RUN_RE.split(line[2:]) if p.strip()))
+        else:
+            out.append(line)
+    return "\n".join(out)

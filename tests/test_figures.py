@@ -426,3 +426,21 @@ def test_slide_problem_checks_scanned_pages_against_ocr_text():
     short = "Fair value is the price."
     err = slide_problem(short, "", ocr)
     assert err and "OCR" in err
+
+
+def test_lost_numbers_ignores_units_badges_and_a_digit_ocr_dropped():
+    from pdf2md.figures.slides import lost_numbers
+
+    # bản scan thật: Qwen bị loại oan vì "$'000", huy hiệu "01 02 03" và OCR đọc "$100,00" thay "$100,000"
+    assert lost_numbers("Unit 1 $'000 $480 01 02 03 gain of $100,00", "Unit 1 $480 Step 1 2 3 gain of $100,000") == []
+    assert lost_numbers("Interest 1,116 (1,208)", "Interest 1,116") == ["1208"]
+
+
+def test_trouble_scan_pages_picks_tables_and_flagged_text():
+    from pdf2md.figures.slides import trouble_scan_pages
+
+    from pdf2md.engines.base import PAGE_MARK
+
+    raw = "".join(PAGE_MARK.format(i) + "\n" + body + "\n" for i, body in
+                  enumerate(["plain text", "<table><tr><td>1</td></tr></table>", "some ==garbled== words", "clean"]))
+    assert trouble_scan_pages(raw, {0, 1, 2}, {}) == {1, 2}

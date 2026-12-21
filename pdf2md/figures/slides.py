@@ -96,6 +96,36 @@ def ocr_coverage(code: str, ocr_text: str) -> tuple[float | None, list[str]]:
     return 1 - len(missing) / len(toks), missing
 
 
+def lost_numbers(ocr_text: str, code: str) -> list[str]:
+    """Số (≥2 chữ số) OCR đọc được trên ảnh trang mà bản chép không có. Bỏ số 0 đứng đầu: "$'000" (đơn vị) và
+    huy hiệu "01", "02" không phải số liệu. Số OCR đọc thiếu một chữ số ("$100,00" của "$100,000") vẫn tính là có
+    khi bản chép có số dài hơn một chữ số bắt đầu bằng nó."""
+    def nums(text: str) -> set[str]:
+        flat = re.sub(r"(?<=\d)[,.](?=\d)", "", re.sub(r"<[^>]+>", " ", text))
+        return {n.lstrip("0") for n in re.findall(r"\d+", flat)}
+
+    have = nums(code)
+    return sorted(n for n in nums(ocr_text) - have
+                  if len(n) >= 2 and not any(len(h) == len(n) + 1 and h.startswith(n) for h in have))
+
+
+def trouble_scan_pages(raw: str, ocr_pages: set[int], scan_lines: dict[str, list[dict]]) -> set[int]:
+    """Trang ảnh (từ 0) mà chữ MinerU dễ sai nhất, nên chép lại cả trang bằng VLM (bản chép vẫn được soát với
+    OCR phụ): có bảng (bảng không khung hay lệch hàng: p571, p584, p1039), có bảng số dựng được từ dòng OCR, hoặc
+    có chỗ engine tô `==…==` kém tin cậy (chữ nhỏ đọc thành rác: p188, p385)."""
+    from ..ocrfill import table_from_lines
+
+    parts = re.split(PAGE_MARK_RE, raw)
+    bodies = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+    out = set()
+    for idx in ocr_pages:
+        body = bodies.get(idx, "")
+        lines = [dict(ln) for ln in scan_lines.get(str(idx), []) if not ln.get("edge")]
+        if "<table" in body or re.search(r"==[^=\n]+==", body) or (lines and table_from_lines(lines)):
+            out.add(idx)
+    return out
+
+
 def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage: float = 0.8,
                   extra_ref: str = "") -> str | None:
     """Lý do không dùng được bản chép lại; None nếu đạt. `extra_ref`: chữ khác của trang (header/footer OCR) —
@@ -116,10 +146,7 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
         coverage, missing = ocr_coverage(code, ocr_text)
         if coverage is not None and coverage < min_coverage:
             return f"thiếu {1 - coverage:.0%} chữ OCR của trang, vd: {', '.join(missing[:15])}"
-        def nums(text: str) -> set[str]:
-            return set(re.findall(r"\d+", re.sub(r"(?<=\d)[,.](?=\d)", "", re.sub(r"<[^>]+>", " ", text))))
-
-        lost = sorted(n for n in nums(ocr_text) - nums(code) if len(n) >= 2)
+        lost = lost_numbers(ocr_text, code)
         if lost:  # số liệu là phần không được mất (p594: bản chép bỏ "148")
             return f"thiếu số có trong ảnh trang: {', '.join(lost[:15])}"
     reference = page_text + "\n" + (ocr_text or "") + "\n" + extra_ref
@@ -163,6 +190,12 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
     if scfg.get("messy_min_breaks") and raw_path.exists():
         page_kind = {f.page for f in figures if (r := results.get(f.id)) is not None and r.kind == PAGE}
         pages |= messy_pages(raw_path.read_text(encoding="utf-8"), int(scfg["messy_min_breaks"])) - page_kind
+    cached = work_dir / "ocr_lines.json"  # dòng OCR trang ảnh (bước vá dòng), bỏ header/footer
+    scan_lines = json.loads(cached.read_text(encoding="utf-8")) if cached.exists() else {}
+    listed = work_dir / "ocr_pages.json"
+    if scfg.get("scan_trouble", True) and listed.exists() and raw_path.exists():
+        pages |= trouble_scan_pages(raw_path.read_text(encoding="utf-8"),
+                                    set(json.loads(listed.read_text(encoding="utf-8"))), scan_lines)
     from .layout import good_layouts
     layouts = good_layouts(work_dir)
     pages = sorted(pages - set(layouts))  # trang đã clone bố cục (CPU) không cần VLM
@@ -176,8 +209,6 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
           flush=True)
     sdir = slides_dir(work_dir)
     sdir.mkdir(parents=True, exist_ok=True)
-    cached = work_dir / "ocr_lines.json"  # dòng OCR trang ảnh (bước vá dòng), bỏ header/footer
-    scan_lines = json.loads(cached.read_text(encoding="utf-8")) if cached.exists() else {}
     t0 = time.time()
     for i, idx in enumerate(todo, 1):
         if deadline is not None and time.time() > deadline:

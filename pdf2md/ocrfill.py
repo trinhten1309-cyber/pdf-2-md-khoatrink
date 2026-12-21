@@ -589,7 +589,8 @@ def _respace(word: str, sizes: list[int]) -> str:
     return " ".join(out)
 
 
-def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[str, list[tuple[str, str]]]:
+def repair_words(md: str, lines: list[dict], counts: dict[str, int],
+                 min_similarity: float = 0.6) -> tuple[str, list[tuple[str, str]]]:
     """Sửa từ MinerU đọc sai bằng dòng OCR phụ cùng chỗ: chỉ thay một đoạn khi mọi từ chữ của MinerU trong đoạn đó
     không gặp ở đâu khác trong sách (lỗi đọc: "sel", "syradeiscuntb") còn từ của OCR phụ thì đã gặp. Trả
     (Markdown mới, [(cũ, mới)])."""
@@ -635,6 +636,10 @@ def repair_words(md: str, lines: list[dict], counts: dict[str, int]) -> tuple[st
             if not alpha_old or not all(odd(w) for w in alpha_old):
                 return False
             if not all(known(w) for w in rep if re.search(r"[A-Za-z]", w)):
+                return False
+            # Chữ đọc sai vẫn giống chữ thật ("revaluatin" → "revaluation", 0.95). Khớp nhầm sang dòng OCR khác thì
+            # không ("remeasured" → "depreciated" 0.48, "Recalculate" → "Make a corresponding…" 0.19): giữ MinerU.
+            if SequenceMatcher(None, _norm(" ".join(old)), _norm(" ".join(rep))).ratio() < min_similarity:
                 return False
             if old[0].startswith("==") and not rep[0].startswith("=="):  # giữ dấu đánh dấu kém tin cậy của engine
                 rep[0] = "==" + rep[0]

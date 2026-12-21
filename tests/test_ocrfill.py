@@ -275,3 +275,28 @@ def test_table_from_lines_keeps_label_rows_subtotals_and_a_row_at_the_bottom_edg
     for cell in ("Non-current assets", "Goodwill", "<td></td><td>388</td>", "Satisfied by", "<td>Cash</td><td>1,000</td>"):
         assert cell in html
     assert "Group statement" not in html
+
+
+def test_repair_words_keeps_correct_words_matched_to_another_ocr_line():
+    """Bản scan thật p385: "remeasured" chỉ gặp một lần trong 30 trang mẫu nên bị coi là chữ lạ và bị thay bằng
+    "depreciated" của dòng OCR khác. Chữ đọc sai thật thì vẫn giống chữ đúng nên vẫn được sửa."""
+    from pdf2md.ocrfill import repair_words
+
+    md = "On classification as held for sale, the asset is remeasured to fair value less costs to sell"
+    lines = [{"text": "On classification as held for sale, the asset is depreciated to fair value less costs to sell"}]
+    counts = {"depreciated": 3, "remeasured": 1}
+    out, fixes = repair_words(md, lines, counts)
+    assert out == md and not fixes
+    out, fixes = repair_words("a revaluatin needs to occur", [{"text": "a revaluation needs to occur"}],
+                              {"revaluation": 4, "revaluatin": 1})
+    assert out == "a revaluation needs to occur" and len(fixes) == 1
+
+
+def test_mark_low_confidence_keeps_escape_inside_the_highlight():
+    from pdf2md.engines.mineru import mark_low_confidence
+
+    out = mark_low_confidence(r"Dr Deferred tax expense (58,000 - 52,000) \$6,000", ["$6,000"])
+    assert out == r"Dr Deferred tax expense (58,000 - 52,000) ==\$6,000=="
+    out = mark_low_confidence(r"allocate \$.1il as E ut al sell of", ["$.1il as E ut al"])
+    assert r"\==" not in out and r"==\$.1il as E ut al==" in out
+    assert mark_low_confidence("plain text here", ["text"]) == "plain ==text== here"

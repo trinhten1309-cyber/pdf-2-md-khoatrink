@@ -64,9 +64,18 @@ def low_confidence_spans(middle: dict, below: float, offset: int = 0) -> dict[in
 def mark_low_confidence(text: str, spans: list[str]) -> str:
     """Tô `==…==` (highlight Obsidian) các dòng OCR kém tin cậy để người đọc soát lại số/chữ."""
     for sp in spans:
-        if sp and sp in text and f"=={sp}==" not in text:
-            text = text.replace(sp, f"=={sp}==", 1)
+        if not sp or f"=={sp}==" in text:
+            continue
+        # MinerU thoát ký tự Markdown trong chữ (`\$6,000`) nhưng span thì không: khớp cả dấu `\` đứng trước để
+        # dấu tô nằm ngoài (`==\$6,000==`); `\==$6,000==` làm Obsidian hiện nguyên dấu bằng (p239, p634).
+        pat = "".join(r"\\?" + re.escape(c) if c in _MD_ESCAPABLE else re.escape(c) for c in sp)
+        m = re.search(pat, text)
+        if m:
+            text = text[:m.start()] + f"=={m.group(0)}==" + text[m.end():]
     return text
+
+
+_MD_ESCAPABLE = set("\\`*_{}[]()#+-.!$|<>~")
 
 
 def content_list_to_markdown(items: list[dict], first: int, last: int,

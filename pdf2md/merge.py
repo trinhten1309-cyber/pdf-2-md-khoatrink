@@ -138,6 +138,8 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
         for b in read_blocks(bdir):
             blocks_by_img[(bdir, Path(b.image_path).name)] = b
         for p in split_pages((bdir / "batch.md").read_text(encoding="utf-8")):
+            # batch cũ: dấu tô `==` đặt sau dấu thoát (`\==$6,000==`) — đưa dấu thoát vào trong
+            p.text = re.sub(r"\\==(?=[^=\n]+==)", r"==\\", p.text)
             pages.append(p)
             page_batch.append(bdir)
 

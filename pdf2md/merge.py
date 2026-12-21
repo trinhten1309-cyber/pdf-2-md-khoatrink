@@ -289,6 +289,7 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
     table_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower())) if bag else set()
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
+    lines = groups | {_norm(t) for t in re.findall(r"<text[^>]*>(.*?)</text>", clone_html)}
     out: list[str] = []
     dropped_prev = False
     marked = mark is None
@@ -311,8 +312,8 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
             hit = n in groups
         elif len(label.split()) > 4:
             hit = any(g.startswith(n) for g in groups)
-        else:
-            hit = n in target
+        else:  # trùng nguyên một dòng/ô hoặc là đầu một ô — không tính khi chỉ lọt trong câu khác
+            hit = n in lines or any(g.startswith(n) for g in groups)  # (p482 "…of initial measurement")
         if label and not re.match(r"(?i)(example|\d|[IVXL]+\.)", label) and len(n) >= 3 and hit:
             drop()
             continue  # nhãn trong sơ đồ bị engine coi là tiêu đề ("### Treatment:", "###### Note:")

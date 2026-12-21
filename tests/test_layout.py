@@ -207,3 +207,34 @@ def test_strip_cloned_text_keeps_lines_also_outside_the_diagram():
                                                   "• Cost model", "• Fair value model"])
     assert "- Cost model" in kept and "- Fair value model" in kept
     assert "- Cost model" not in strip_cloned_text(body, svg)
+
+
+def test_lost_borderless_table_is_rebuilt_as_svg(tmp_path):
+    """Bảng không kẻ khung mà engine bỏ sót (p571): phát hiện số bị sót, dựng SVG từ chữ PDF."""
+    import pdfplumber
+    import pymupdf
+    from reportlab.pdfgen import canvas
+
+    from pdf2md.figures.layout import lost_number_rects, svg_clone_page
+
+    W, H = 453.48, 306.12
+    path = tmp_path / "t.pdf"
+    c = canvas.Canvas(str(path), pagesize=(W, H))
+    c.setFont("Helvetica", 7)
+    c.drawString(10, H - 90, "A loss of 313,000 is recognised in other comprehensive income.")
+    rows = [("At 1 January", "13,950", "(15,100)"), ("Cash contributions", "480", "-"),
+            ("Interest", "1,116", "(1,208)"), ("At 31 December", "15,080", "(16,620)")]
+    for i, (a, b, d) in enumerate(rows):
+        c.drawString(20, H - 130 - 18 * i, a)
+        c.drawRightString(180, H - 130 - 18 * i, b)
+        c.drawRightString(260, H - 130 - 18 * i, d)
+    c.showPage()
+    c.save()
+    doc, pl = pymupdf.open(str(path)), pdfplumber.open(str(path))
+    body = "A loss of 313,000 is recognised in other comprehensive income."
+    lost = lost_number_rects(doc, pl, {0: body}, set())
+    assert 0 in lost
+    assert svg_clone_page(doc[0], pl.pages[0], body)["accepted"] is False  # không nét vẽ
+    r = svg_clone_page(doc[0], pl.pages[0], body, set(), pymupdf.Rect(lost[0]))
+    assert r["accepted"] and "15,080" in r["html"] and "Cash contributions" in r["html"]
+    assert lost_number_rects(doc, pl, {0: body + " 13,950 15,100 1,116 1,208 15,080 16,620"}, set()) == {}

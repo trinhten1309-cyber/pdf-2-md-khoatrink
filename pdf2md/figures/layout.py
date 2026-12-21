@@ -438,9 +438,11 @@ def _reading_order(items: list) -> list:
     return [it for row in rows for it in sorted(row, key=lambda t: (round(t[0].x0 / 20), t[0].y0))]
 
 
-def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None = None) -> dict:
+def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None = None,
+                   lost_rect=None) -> dict:
     """SVG đúng tỉ lệ cho phần sơ đồ của trang. Vùng sơ đồ = các nét vẽ (trừ đầu trang, thanh tiêu đề mục,
-    cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang."""
+    cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang.
+    `lost_rect`: vùng chữ engine bỏ sót (bảng không kẻ khung, p571) — dùng làm vùng sơ đồ dù ít nét vẽ."""
     import pymupdf as fitz
     raw = ppg.extract_words()
     has_notes = any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in raw)
@@ -460,12 +462,13 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
         drawings.append(dr)
     drawings = [dr for dr in drawings if not any(b.y0 - 1 <= (dr["rect"].y0 + dr["rect"].y1) / 2 <= b.y1 + 1
                                                  for b in bars)]
-    if len(drawings) < 3:
+    if len(drawings) < 3 and lost_rect is None:
         res["reasons"].append("ít nét vẽ")
         return res
-    region = fitz.Rect(drawings[0]["rect"])
-    for dr in drawings[1:]:
-        region |= dr["rect"]
+    region = fitz.Rect(lost_rect) if lost_rect is not None else fitz.Rect(drawings[0]["rect"])
+    for dr in drawings[0 if lost_rect is not None else 1:]:
+        if lost_rect is None or dr["rect"].intersects(region):
+            region |= dr["rect"]
     known = _known(known_text)
     rotated = [r for r in _rotated_lines(pg, x_max)
                if (r["rect"].intersects(region + (-6, -6, 6, 6)) or _known(r["text"]) not in known)
@@ -653,12 +656,39 @@ def load_layouts(work_dir: Path) -> dict[int, dict]:
     out = {}
     if d.exists():
         for p in d.glob("*.json"):
-            out[int(p.stem)] = json.loads(p.read_text(encoding="utf-8"))
+            if p.stem.isdigit():  # bỏ tệp phụ (lost_tables.json)
+                out[int(p.stem)] = json.loads(p.read_text(encoding="utf-8"))
     return out
 
 
 def good_layouts(work_dir: Path) -> dict[int, dict]:
     return {i: r for i, r in load_layouts(work_dir).items() if r.get("status") == "converted" and r.get("html")}
+
+
+_LOST_NUM = re.compile(r"\d[\d,.]*\d")
+
+
+def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost: int = 4) -> dict[int, list]:
+    """Trang mà engine bỏ sót số liệu (bảng không kẻ khung MinerU không nhận, p571): ≥`min_lost` số (≥3 chữ số,
+    không phải năm) của PDF và ≥30% số của trang không có trong chữ engine. Trả về vùng [x0, y0, x1, y1]
+    bao các số bị sót (mở rộng hết bề ngang nội dung và lên 30pt để lấy nhãn hàng, tiêu đề cột)."""
+    out = {}
+    for idx in range(len(doc)):
+        if idx in skip or idx not in bodies:
+            continue
+        nums = [n for n in _LOST_NUM.findall(doc[idx].get_text()) if len(re.sub(r"\D", "", n)) >= 3
+                and not re.fullmatch(r"(19|20)\d\d", n)]
+        have = set(_LOST_NUM.findall(bodies[idx]))
+        if sum(n not in have for n in nums) < max(min_lost, 0.3 * len(nums)):
+            continue
+        ws = [w for w in pl.pages[idx].extract_words() if w["top"] > HEADER_Y + 20
+              and (m := _LOST_NUM.search(w["text"])) and m.group() not in have and len(re.sub(r"\D", "", m.group())) >= 3]
+        if len(ws) >= min_lost:
+            x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in pl.pages[idx].extract_words()) \
+                else doc[idx].rect.width
+            out[idx] = [0, min(w["top"] for w in ws) - 30, x1, max(w["bottom"] for w in ws) + 2]
+        pl.pages[idx].flush_cache()
+    return out
 
 
 def page_bodies(raw: str) -> dict[int, str]:
@@ -777,6 +807,17 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
             vfile.write_text(json.dumps(sorted(vector)), encoding="utf-8")
         print(f"Sơ đồ vector không qua bước hình: {len(vector)} trang", flush=True)
         pages = sorted(set(pages) | vector)
+    lost: dict[int, list] = {}
+    if lcfg.get("lost_tables", True):
+        lfile = ldir / "lost_tables.json"
+        if lfile.exists() and not lcfg.get("redo"):
+            lost = {int(k): v for k, v in json.loads(lfile.read_text(encoding="utf-8")).items()}
+        else:
+            lost = lost_number_rects(doc, pl, bodies, set(pages) | set(page_kinds) | scanned)
+            lfile.write_text(json.dumps(lost), encoding="utf-8")
+        print(f"Bảng engine bỏ sót (dựng lại từ chữ PDF): {len(lost)} trang", flush=True)
+        vector |= set(lost)
+        pages = sorted(set(pages) | set(lost))
     only = lcfg.get("only_pages")
     if only:
         pages = [p for p in pages if p + 1 in set(only)]
@@ -791,7 +832,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         try:
             why: list[str] = []
             for kind in order:
-                r = (svg_clone_page(doc[idx], pl.pages[idx], known, book_headings) if kind == "svg"
+                lrect = pymupdf.Rect(lost[idx]) if idx in lost else None
+                r = (svg_clone_page(doc[idx], pl.pages[idx], known, book_headings, lrect) if kind == "svg"
                      else clone_page(doc[idx], pl.pages[idx], known))
                 r["kind"] = kind
                 r["reasons"] = why + r["reasons"]

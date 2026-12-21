@@ -175,3 +175,17 @@ Thêm: dòng "• A • B" (engine nối nhiều gạch đầu dòng) tách thà
 
 Kiểm chéo cả sách (`vc/missing.py`, dòng PDF ≥4 từ không có trong Markdown cuối của trang): 93 dòng / 74 trang,
 phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example … (Answer)" lặp bị gộp (chủ ý).
+
+## Đợt 5 (bản v6, 2026-12-21)
+
+8 Đúng, 4 Nhỏ, 2 Sai → đã sửa.
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p445, p485, p500, p536, p545, p560, p584, p603 | Đúng | |
+| p482 | Sai → Đúng | Mất tiêu đề "Initial measurement": nhãn ngắn bị coi là chữ sơ đồ vì lọt trong câu "Treatments of initial measurement". Sửa: nhãn ngắn phải trùng nguyên một dòng/ô của SVG hoặc là đầu một ô. Cả sách giữ lại thêm 3 tiêu đề (p107 "Note:", p1306 "Philips"). |
+| p571 | Sai → Đúng | MinerU bỏ cả bảng không kẻ khung (13,950 / (15,100)…). Sửa: `layout.lost_number_rects` — trang mà engine sót ≥4 số (≥30% số của trang) được dựng SVG từ vị trí chữ PDF dù không có nét vẽ. Cả sách 4 trang: p571, p983, p1039, p1206 — đều đủ số liệu. |
+| p499 | Nhỏ | Hai gạch đầu dòng gộp thành một. |
+| p548 | Nhỏ | 4 gạch đầu dòng (IFRS 5…, IAS 19…) trải thành một đoạn. |
+| p591 | Nhỏ | Bảng pro-forma trải thành dòng (đủ số); mất hộp chú thích "Referring for each components to present in Step 2". |
+| p634 | Nhỏ | Ô "–" của hàng Tax base để trống. |

@@ -223,3 +223,19 @@ trước).
   - Chữ OCR kém được đánh dấu `==…==` đúng quy định (p107, p188, p1384), nhưng p188/p1384 nhiều đoạn rác.
 - **Lỗi hạ tầng**: Kaggle không cài pymupdf/pdfplumber nên bước clone bố cục trang chữ bị bỏ qua —
   sửa `remote_run.py` cài `pdf2md[layout]`.
+
+### Lần 2 (code 3aaeaec, cùng file, cùng cấu hình)
+
+Sửa 3 lỗi chính rồi chạy lại: tổng 1352 s (cài 118 s, pipeline 1197 s) — không chậm hơn.
+
+- **SVG OpenCV**: xoá chữ bằng màu viền quanh khung (bỏ inpaint), lọc nhiễu, nét viền mờ chỉ nhận khi là đoạn
+  thẳng dài, bỏ mảng loang nhạt; vùng sơ đồ không còn lan sang cột "Your Notes". Clone 10/21 trang ảnh (lần 1: 7).
+  p141, p160, p178, p869 sạch hơn nhiều, còn vài mảng nêm nhỏ.
+- **Bảng không khung**: dựng lại cả hàng nhãn đứng riêng, dòng cộng, và ô số sát mép dưới. p1039 đủ 7 hàng,
+  p1206 đủ 9 hàng (chỉ thiếu "(X)", "X" do OCR phụ không đọc ra).
+- **Soát số với OCR phụ**: 4 số được sửa đúng (p385 "$7 million" → "$77 million", p983 "$143,0000" → "$143,000",
+  p188 "600,00" → "600,000", p571 "217,00" → "217,000"), 1 số được tô để soát (p402). Không có lần sửa sai nào.
+- **Chất lượng (24 trang)**: 7 Đúng, 16 Nhỏ, 1 Sai (lần 1: 6 / 9 / 9). Còn Sai: p402 — ô bảng có phân số
+  "Carrying amount of net assets [320 + (48 x 9/12)]" vẫn thành "Carying aounsets 20".
+- Còn Nhỏ: p385 mất "x 6/12" (phân số xếp chồng trên ảnh), dòng chữ lặp ngay trên SVG (p141, p178), chữ rác
+  `==…==` (p160).

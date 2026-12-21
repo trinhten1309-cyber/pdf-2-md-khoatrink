@@ -290,3 +290,47 @@ Sửa 3 lỗi chính rồi chạy lại: tổng 1352 s (cài 118 s, pipeline 119
   "Carrying amount of net assets [320 + (48 x 9/12)]" vẫn thành "Carying aounsets 20".
 - Còn Nhỏ: p385 mất "x 6/12" (phân số xếp chồng trên ảnh), dòng chữ lặp ngay trên SVG (p141, p178), chữ rác
   `==…==` (p160).
+
+## Thử PDF ảnh thật (2026-12-21, `ocr: auto`, Kaggle 2× T4)
+
+File: bản in ảnh do người dùng tạo (`khoatrink/sbr-scan`, không commit): 1404 trang, mỗi trang ghép từ 10–12 dải
+ảnh ~200 dpi, không lớp chữ, ảnh sạch (không nghiêng/nhiễu). Cắt 30 trang (`khoatrink/sbr-scan-cut`): đúng 30
+trang của lần giả lập để so trực tiếp, đổi p482 lấy p285 (trang bìa chương). Chấm bằng ảnh trang PDF đặt cạnh
+Markdown đã render (Playwright), số liệu đối chiếu thêm với PDF chữ gốc.
+
+- **Lần 1** (code a8ec1e9): 1205 s (cài 131 s, pipeline 1059 s), Qwen chép 15 trang (đạt 11).
+  **9 Đúng, 13 Nhỏ, 8 Sai** — kém hơn bản giả lập dù ảnh sạch hơn. Lỗi lặp lại:
+  - Bảng không khung MinerU lệch hàng/cột (p571 "(465) 370" chung ô, p584 số trải thành một dòng, p1039 "388"
+    gán cho "Current assets").
+  - Bước sửa từ thay từ ĐÚNG bằng từ của dòng OCR khác, không đánh dấu: p385 "remeasured" → "depreciated",
+    p327 "Recalculate" → "Make a corresponding Step3 Remeasure" (trong 30 trang mẫu các từ này chỉ gặp một lần nên
+    bị coi là chữ lạ).
+  - `\==$6,000==`: dấu tô đặt sau dấu thoát `\$` nên Obsidian hiện nguyên dấu bằng (p239, p634).
+  - Bản Qwen tốt bị loại oan: "000" trong "$'000", huy hiệu "01 02 03", OCR đọc "$100,00" (p188, p303, p327, p1206).
+  - Chữ nhỏ dòng sát nhau MinerU đọc thành rác `==…==` (p188, p385, p560), OCR phụ đọc đúng nhưng chỉ chèn thêm.
+- **Sửa** (b328986, e2923f9 và commit sau): giới hạn bước sửa từ (độ giống ≥0.6; đúng 0.83–0.95, sai 0.19–0.48);
+  dấu tô bọc cả dấu thoát; soát số bỏ qua số 0 đầu, số OCR thiếu một chữ số, "$000", "IAS/AS 16", phân số "/12";
+  chữ có trong bản MinerU không tính là bịa; trang ảnh có bảng hoặc có `==…==` được Qwen chép lại cả trang;
+  bảng Markdown của Qwen có hàng tiêu đề ít ô hơn được bù ô (p571: Obsidian bỏ cả cột "(15,100)…");
+  bản bị loại lưu lại để kiểm lại bằng CPU.
+- **Lần 2** (b328986): 1691 s (cài 108 s, pipeline 1556 s; Qwen chép 28 trang × 35 s, đạt 23).
+  **16 Đúng, 10 Nhỏ, 4 Sai.** p327, p381, p584, p634, p1039, p560 thành Đúng.
+- **Lần 3** (e2923f9, 5 trang còn lỗi, 743 s): 3/4 lần loại là đúng (Qwen bỏ cột p239, bỏ dòng 403.5 p402, gộp
+  bảng p983). Kiểm lại bằng CPU với 2 sửa cuối: p385 đạt (chỉ còn "AS 16" thiếu chữ I mờ), p571 đủ 2 cột.
+- **Kết quả sau sửa: 17 Đúng, 11 Nhỏ, 2 Sai** (giả lập lần 2: 7 / 16 / 1 trên 24 trang).
+
+| Trang | Kết quả | Ghi chú |
+|---|---|---|
+| p141, p285, p311, p327, p345, p381, p387, p437, p445, p548, p560, p571, p584, p634, p1039, p1306, p1384 | Đúng | |
+| p107 | Nhỏ | mất "(a)", "(b)" và vài chữ ("if", "of") |
+| p160, p178 | Nhỏ | SVG tốt; dòng rác `==…==` lặp, dấu "=" thành "-" trong SVG p178 |
+| p239 | Nhỏ | bảng tiêu đề lệch cột; câu "$0.1 million … to PPE" thành rác (có tô) |
+| p303 | Nhỏ | "BPractical" dính chữ |
+| p385 | Nhỏ | "IAS 16" → "AS 16" |
+| p545, p869, p1058, p1206, p983 | Nhỏ | thứ tự đoạn/ô lệch nhẹ, số đúng |
+| p188 | Sai | SVG OpenCV được ưu tiên hơn bản Qwen đạt; chữ ngoài SVG rác, "$100,00" không tô |
+| p402 | Sai | ô "Carrying amount of net assets [320 + (48 x 9/12)]" mất phân số, rời khỏi bảng |
+
+- **Còn lại**: trang có SVG OpenCV vẫn ưu tiên SVG (theo quyết định v3), nên chữ ngoài sơ đồ vẫn là chữ MinerU
+  (p188); phân số xếp chồng trong ô bảng ảnh (p402). Cả sách: ~93% trang ảnh sẽ qua Qwen (≈35 s/trang) →
+  ~13 giờ GPU cho 1404 trang, phải chia ≥2 phiên Kaggle.

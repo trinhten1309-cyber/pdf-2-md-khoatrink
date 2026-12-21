@@ -38,7 +38,11 @@ def load_slides(work_dir: Path) -> dict[int, dict]:
     d = slides_dir(work_dir)
     if not d.exists():
         return {}
-    return {int(p.stem): json.loads(p.read_text(encoding="utf-8")) for p in d.glob("*.json")}
+    out = {int(p.stem): json.loads(p.read_text(encoding="utf-8")) for p in d.glob("*.json")}
+    for rec in out.values():
+        if rec.get("output"):
+            rec["output"] = pad_markdown_tables(rec["output"])  # bản chép của phiên trước
+    return out
 
 
 def slide_pages(figures: list[Figure], results: dict[str, FigureResult], kinds: set[str] | None = None) -> list[int]:
@@ -96,6 +100,37 @@ def ocr_coverage(code: str, ocr_text: str) -> tuple[float | None, list[str]]:
     return 1 - len(missing) / len(toks), missing
 
 
+def pad_markdown_tables(md: str) -> str:
+    """Bảng Markdown có hàng nhiều ô hơn hàng tiêu đề: Obsidian bỏ các ô thừa, mất cả cột số (p571: tiêu đề 2 ô,
+    dữ liệu 3 ô → mất cột "(15,100)…"). Thêm ô trống vào đầu hàng tiêu đề và hàng kẻ cho đủ số cột."""
+    lines = md.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if (i + 1 < len(lines) and lines[i].lstrip().startswith("|")
+                and re.fullmatch(r"\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*\|?\s*", lines[i + 1])):
+            j = i + 2
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                j += 1
+            block = lines[i:j]
+
+            def cells(row: str) -> list[str]:
+                return row.strip().strip("|").split("|")
+
+            width = max(len(cells(r)) for r in block[2:]) if j > i + 2 else 0
+            head = cells(block[0])
+            if width > len(head):
+                extra = width - len(head)
+                block[0] = "|" + "|".join([" "] * extra + head) + "|"
+                block[1] = "|" + "|".join(["---"] * width) + "|"
+            out += block
+            i = j
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def lost_numbers(ocr_text: str, code: str) -> list[str]:
     """Số (≥2 chữ số) OCR đọc được trên ảnh trang mà bản chép không có. Bỏ số 0 đứng đầu: "$'000" (đơn vị) và
     huy hiệu "01", "02" không phải số liệu. Số OCR đọc thiếu một chữ số ("$100,00" của "$100,000") vẫn tính là có
@@ -111,11 +146,11 @@ def lost_numbers(ocr_text: str, code: str) -> list[str]:
 
 def scan_number_ok(num: str, code: str) -> bool:
     """Số bản chép có mà OCR phụ của ảnh trang không đọc ra, nhưng không phải số liệu bịa: đơn vị "$000",
-    số hiệu chuẩn mực ("IAS 16" — OCR hay đọc "lAS 16") và phân số tháng xếp chồng ("x 6/12", p385)."""
+    số hiệu chuẩn mực ("IAS 16"; chữ I mờ thì OCR/VLM đọc "lAS", "AS 16") và phân số tháng xếp chồng ("x 6/12", p385)."""
     if not num.strip("0"):
         return True
     n = re.escape(num)
-    if re.search(rf"\b(?:IAS|IFRS|IFRIC|SIC)\s?{n}\b", code):
+    if re.search(rf"\b(?:I?AS|IFRS|IFRIC|SIC)\s?{n}\b", code):
         return True
     return num == "12" and re.search(r"\b(?:[1-9]|1[0-2])\s?/\s?12\b", code) is not None
 
@@ -167,6 +202,9 @@ def slide_problem(code: str, page_text: str, ocr_text: str | None, min_coverage:
     if nums:
         return f"có số không có trong trang: {', '.join(nums[:10])}"
     words = invented_words(code, reference)
+    if ocr_text and not page_text.strip():  # OCR ảnh hay dính chữ ("propertyplantandequipment"): tìm chuỗi con
+        flat = re.sub(r"[^a-z0-9]", "", reference.lower())
+        words = [w for w in words if re.sub(r"[^a-z0-9]", "", w.lower()) not in flat]
     if len(words) >= MAX_INVENTED_WORDS_PAGE:
         return f"có chữ không có trong trang: {', '.join(words[:12])} — không thêm tên nhóm, nhãn, mô tả biểu tượng"
     return None
@@ -181,7 +219,7 @@ def convert_slide(vlm, image: str, page_text: str, ocr_text: str | None, label: 
         res["attempts"] = attempt + 1
         answer = vlm.ask(image, prompt, max_new_tokens=4096)
         _lang, code = extract_code(answer)
-        code = clean_html(code)
+        code = pad_markdown_tables(clean_html(code))
         err = slide_problem(code, page_text, ocr_text, min_coverage, extra_ref)
         if err is None:
             res.update(status="converted", output=code.strip())
@@ -223,12 +261,19 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
           flush=True)
     sdir = slides_dir(work_dir)
     sdir.mkdir(parents=True, exist_ok=True)
+    # Trang ảnh: chữ MinerU của trang là lần đọc thứ hai — chữ có trong đó không tính là bịa (OCR phụ bỏ sót cả
+    # dòng đầu p385). Chỉ thêm vào tham chiếu "không bịa", không thành chữ bắt buộc phải chép.
+    engine: dict[int, str] = {}
+    if raw_path.exists() and scan_lines:
+        parts = re.split(PAGE_MARK_RE, raw_path.read_text(encoding="utf-8"))
+        engine = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)
+                  if parts[i + 1] and parts[i] in scan_lines}
     # bản chép bị loại lần trước: kiểm lại bằng bước kiểm hiện tại (CPU, không gọi VLM)
     for idx in [p for p in pages if done.get(p, {}).get("status") == "failed" and done[p].get("rejected")]:
         rec = done[idx]
         lines = scan_lines.get(str(idx)) or []
         ocr = " ".join(ln["text"] for ln in lines if not ln.get("edge")) if lines else None
-        extra = " ".join(ln["text"] for ln in lines if ln.get("edge"))
+        extra = " ".join(ln["text"] for ln in lines if ln.get("edge")) + " " + engine.get(idx, "")
         page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rec["image"], float(scfg.get("scale", 2.0)))
         if slide_problem(rec["rejected"], page_text, ocr, float(scfg.get("min_coverage", 0.8)), extra) is None:
             rec.update(status="converted", output=rec.pop("rejected"), rechecked=True)
@@ -247,7 +292,7 @@ def process_slides(cfg: dict, figures: list[Figure], results: dict[str, FigureRe
             page_text = render_page_image(cfg["input_pdf"], idx, output_dir / rel, float(scfg.get("scale", 2.0)))
             lines = scan_lines.get(str(idx)) or []
             ocr = " ".join(ln["text"] for ln in lines if not ln.get("edge")) if lines else None
-            extra = " ".join(ln["text"] for ln in lines if ln.get("edge"))
+            extra = " ".join(ln["text"] for ln in lines if ln.get("edge")) + " " + engine.get(idx, "")
             if ocr is None and word_counter is not None:
                 ocr = word_counter.text(str(output_dir / rel))
             res = convert_slide(get_vlm(), str(output_dir / rel), page_text, ocr, f"PDF {idx + 1}",

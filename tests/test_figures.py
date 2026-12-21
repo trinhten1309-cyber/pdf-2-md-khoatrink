@@ -453,3 +453,26 @@ def test_scan_number_ok_allows_units_standards_and_month_fractions_only():
     assert scan_number_ok("000", code) and scan_number_ok("16", code) and scan_number_ok("12", code)
     assert not scan_number_ok("125", code) and not scan_number_ok("20", code)
     assert not scan_number_ok("12", "Unit 12 costs $12")
+    assert scan_number_ok("16", "revalued (under AS 16) to $80 million")  # p385: chữ I mờ
+
+
+def test_slide_problem_finds_words_inside_glued_scan_ocr():
+    from pdf2md.figures.slides import slide_problem
+
+    ocr = ("An item of propertyplantandequipment measured under therevaluationmodel has a revalued carrying amount "
+           "of $76 million at 1 January 20x1 and a remaining useful life of 20 years zero residual value fair")
+    code = ("An item of property, plant and equipment measured under the revaluation model has a revalued carrying "
+            "amount of $76 million at 1 January 20X1 and a remaining useful life of 20 years (zero residual value).")
+    assert slide_problem(code, "", ocr) is None
+
+
+def test_pad_markdown_tables_keeps_every_column():
+    from pdf2md.figures.slides import pad_markdown_tables
+
+    md = ("Intro\n\n| Fair value $000 | Present value $000 |\n|---|---|\n| At 1 January | 13,950 | (15,100) |\n"
+          "| Cash | 480 | - |\n\nAfter")
+    out = pad_markdown_tables(md)
+    assert "| | Fair value $000 | Present value $000 |\n|---|---|---|\n| At 1 January | 13,950 | (15,100) |" in out
+    assert out.startswith("Intro\n\n") and out.endswith("\n\nAfter")
+    same = "| a | b |\n|---|---|\n| 1 | 2 |"
+    assert pad_markdown_tables(same) == same

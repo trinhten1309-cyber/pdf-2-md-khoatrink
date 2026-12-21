@@ -65,7 +65,8 @@ mỗi loại một batch). Với trang ảnh, pipeline làm thêm:
 | Vá dòng | OCR lại cả trang trên CPU (RapidOCR), chèn dòng MinerU bỏ sót (thường là dòng đầu khung màu), tách số huy hiệu dính chữ, tách chữ dính khi cặp từ có ở chỗ khác trong sách, trả số cho tiêu đề băng màu, tách lại gạch đầu dòng bị gộp (dò chấm "•" cạnh dòng), xoá header chạy ("Your Notes") và chữ rác `==…==` không dòng OCR nào xác nhận; dòng sát mép dưới chỉ coi là footer khi lặp giữa các trang → `_work/ocr_filled.tsv` | `ocr_fill` |
 | Sơ đồ | Dò trang có ≥3 ô màu chứa chữ, vẽ lại thành SVG (OpenCV: khung, mũi tên, ngoặc, màu; chữ OCR đặt đúng chỗ, thay bằng chữ MinerU khi giống); tiêu đề trang vẫn ở Markdown | `layout.scan`, `layout.scan_min_boxes` |
 | Bảng | Bảng số liệu MinerU trải thành dòng chữ được dựng lại theo hàng/cột của dòng OCR | (cùng bước sơ đồ) |
-| Kiểm tra | Bản VLM chép lại trang ảnh phải giữ ≥80% chữ OCR, không thêm chữ/số, **không thiếu số nào** có trong ảnh; không đạt thì giữ chữ OCR + ảnh gốc | `slides.min_coverage` |
+| Chép lại | Trang ảnh có bảng, có bảng số dựng được từ dòng OCR, hoặc có chỗ `==…==` được Qwen chép lại cả trang (bảng không khung MinerU hay lệch hàng) | `slides.scan_trouble` |
+| Kiểm tra | Bản VLM chép lại trang ảnh phải giữ ≥80% chữ OCR, không thêm chữ/số, **không thiếu số nào** có trong ảnh (bỏ qua "$000", huy hiệu "01", số OCR đọc thiếu một chữ số; chữ có trong bản MinerU không tính là bịa); không đạt thì giữ chữ OCR + ảnh gốc. Bản bị loại được lưu (`rejected`) và tự kiểm lại bằng CPU ở lần chạy sau | `slides.min_coverage` |
 
 Chữ trong SVG chỉ lấy từ OCR nên không có chữ bịa. `slides.compare_scan: true` cho Qwen chép lại cả trang sơ đồ ảnh
 đã clone, để so hai cách (đầu ra vẫn dùng bản OpenCV).

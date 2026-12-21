@@ -237,6 +237,25 @@ phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example 
 
 Đã thử mở rộng `_lost_label_rect` xét từng hàng (nhãn + số đầu tiên) để bắt p1044: cả sách bị đánh dấu 45 trang, đa số là bút toán Dr/Cr hay bảng mà MinerU chỉ viết khác khoảng trắng. Quá nhiều báo nhầm nên đã bỏ, giữ bản cũ (chỉ p1002). Cùng bảng hưu trí ở p598 cũng mất số như p1044 — cần cách khác: so số của hàng có nhãn với chữ engine thay vì so cả nhãn.
 
+## Đợt 9 (bản v6, 2026-12-21)
+
+7 Đúng, 5 Nhỏ, 2 Sai. Đã sửa lỗi đoạn văn lặp (2 trang trong lô này, thêm p1028 ở đợt 8).
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p1180, p1206, p1215, p1217, p1235, p1254, p1266 | Đúng | |
+| p1187 | Nhỏ → đã sửa | Đoạn "cash flows from investments…" lặp trên SVG; mất tiêu đề "4. Proposed Changes to IAS 7". |
+| p1245 | Nhỏ → đã sửa | Đoạn "Choice of accounting policies…" lặp trên SVG. |
+| p1195 | Nhỏ | Bảng Dividends lệch hàng tiêu đề $'000; mất số (2), (3). |
+| p1231 | Nhỏ | Bảng trải phẳng thành dòng; dòng lạc "Your Notes"; mất chữ "Less". |
+| p1271 | Nhỏ | Tiêu đề thừa "4.5 4. Disclosure". |
+| p1191 | Sai | Tài khoản chữ T rối: tiêu đề OCR sai ("iivestient inf Assuclate/Jv"), "C/f – Investment" dính vào hàng Dividends received. |
+| p1230 | Sai | Mất hai dòng (i) và (ii) "Calculate the…"; 5 gạch đầu dòng dính một dòng. Trang có lớp chữ, MinerU bỏ sót. |
+
+Sửa đoạn văn lặp: chữ căn đều trong SVG bị tách thành từng từ/cụm theo thứ tự lẫn, nên phép so cặp từ liền
+nhau (≥80%) trượt. `merge.strip_cloned_text` thêm: dòng ≥8 từ, ≥50% cặp từ khớp và ≥95% từ có trong chữ SVG → bỏ.
+Cả sách bỏ thêm 36 đoạn lặp; soát ảnh 8 trang (p157, p185, p677, p698, p914, p928, p1186, p1333) đều bỏ đúng.
+
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 
 File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,

@@ -130,6 +130,24 @@ def test_strip_cloned_text_removes_lines_already_in_the_diagram():
     assert "#### 3.2.2 Professional competence" in out and "An intro sentence" in out and "fig_p016_01" in out
 
 
+def test_strip_cloned_text_drops_a_paragraph_whose_justified_words_are_split_in_the_svg():
+    from pdf2md.merge import strip_cloned_text
+
+    # căn đều: mỗi dòng PDF tách thành từ/cụm rời, thứ tự trong SVG lẫn (p1245)
+    svg = ("<svg><text>Choice</text><text>significantly affect the view presented by</text>"
+           "<text>the accounts, and the ratios computed,</text><text>without affecting the business&#x27;s core ability</text>"
+           "<text>to</text><text>revaluation vs cost model).</text><text>generate</text><text>of</text>"
+           "<text>accounting</text><text>profits</text><text>and</text><text>policies</text><text>cash</text>"
+           "<text>can</text><text>(e.g.</text></svg>")
+    para = ("Choice of accounting policies can significantly affect the view presented by the accounts, and the "
+            "ratios computed, without affecting the business's core ability to generate profits and cash "
+            "(e.g. revaluation vs cost model).")
+    other = "Choice of the ratios can affect the business and its profits, without any cost model view."
+    out = strip_cloned_text("\n\n".join(["### 4. Accounting Policies", para, other]), svg)
+    assert para not in out and "### 4. Accounting Policies" in out
+    assert other in out  # đủ từ nhưng cặp từ liền nhau không khớp: không phải bản sao
+
+
 def _boxes_pdf(path, boxes, extra=None):
     from reportlab.pdfgen import canvas
 

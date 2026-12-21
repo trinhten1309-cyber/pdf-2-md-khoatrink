@@ -293,6 +293,7 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
     out_text = "".join(_norm(t) for t in outside or ())  # nối liền: đoạn nhiều dòng PDF vẫn khớp
     clone_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower()))
     table_words = clone_words if bag else set()
+    text_words = set(re.findall(r"[a-z0-9]+", " ".join(re.findall(r">([^<]+)<", clone_html)).lower()))
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
     lines = groups | {_norm(t) for t in re.findall(r"<text[^>]*>(.*?)</text>", clone_html)}
@@ -341,7 +342,11 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
             continue
         if len(words) >= 3:
             pairs = [a + b for a, b in zip(words, words[1:])]
-            dup = sum(p in target for p in pairs) >= 0.8 * len(pairs)
+            hits = sum(p in target for p in pairs)
+            dup = hits >= 0.8 * len(pairs)
+            if not dup and len(words) >= 8 and hits >= 0.5 * len(pairs):
+                # chữ căn đều trong SVG bị tách thành từng từ/cụm, thứ tự lẫn (p1245): đủ mọi từ là trùng
+                dup = sum(t in text_words for t in toks) >= 0.95 * len(toks)
         else:
             n = "".join(words)
             dup = len(n) >= 4 and n in target

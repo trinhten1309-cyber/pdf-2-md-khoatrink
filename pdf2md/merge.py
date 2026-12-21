@@ -231,6 +231,9 @@ def render_figure(fig: Figure, res: FigureResult | None, cfg: dict, output_dir: 
     if res.status != CONVERTED:
         return image_link(fig.id, fig.image)
     out = res.output.strip()
+    # VLM lặp vô nghĩa ("```markdown\n> [!note]\n>\n>…", p1374): không có chữ nào thì giữ ảnh
+    if not re.search(r"\w", re.sub(r"```\w*|<[^>]+>|\[![a-z]+\]", "", out)):
+        return image_link(fig.id, fig.image)
     if res.format == "mermaid":
         body = f"```mermaid\n{out}\n```"
     elif res.format == "latex":

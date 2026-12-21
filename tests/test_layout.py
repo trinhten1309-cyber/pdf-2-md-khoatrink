@@ -284,3 +284,17 @@ def test_engine_table_without_row_labels_is_rebuilt_and_the_copy_dropped(tmp_pat
     assert _lost_label_rect(doc[0], pdfplumber.open(pdf).pages[0], body.replace("<table", "<p")) is None
     svg = "<svg>" + "".join(f"<text>{c}</text>" for r in rows for c in r) + "</svg>"
     assert "<table" not in strip_cloned_text(body, svg)
+
+
+def test_empty_vlm_output_falls_back_to_the_image(tmp_path):
+    from pdf2md.figures.types import Figure, FigureResult
+    from pdf2md.merge import render_figure
+
+    fig = Figure(id="fig_p1374_01", page=1373, engine_type="image", image="assets/fig_p1374_01.jpg")
+    junk = FigureResult(id=fig.id, kind="callout", status="converted", format="html",
+                        output="```markdown\n> [!note] \n" + "> \n" * 50)
+    out = render_figure(fig, junk, {}, tmp_path)
+    assert "fig_p1374_01.jpg" in out and "[!note]" not in out and "```" not in out
+    good = FigureResult(id=fig.id, kind="callout", status="converted", format="callout",
+                        output="> [!note] Key point\n> Related parties must be disclosed.")
+    assert "Related parties" in render_figure(fig, good, {}, tmp_path)

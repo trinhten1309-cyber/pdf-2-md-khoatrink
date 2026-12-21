@@ -256,6 +256,33 @@ Sửa đoạn văn lặp: chữ căn đều trong SVG bị tách thành từng t
 nhau (≥80%) trượt. `merge.strip_cloned_text` thêm: dòng ≥8 từ, ≥50% cặp từ khớp và ≥95% từ có trong chữ SVG → bỏ.
 Cả sách bỏ thêm 36 đoạn lặp; soát ảnh 8 trang (p157, p185, p677, p698, p914, p928, p1186, p1333) đều bỏ đúng.
 
+## Đợt 10 (bản v6, 2026-12-21)
+
+10 Đúng, 3 Nhỏ, 1 Sai (chưa sửa).
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p1277, p1279, p1299, p1309, p1334, p1348, p1364, p1380, p1381, p1382 | Đúng | |
+| p1374 | Nhỏ → đã sửa | Bìa chương: VLM trả về "```markdown" + ~200 dòng "> " rỗng. `merge.render_figure`: bản chuyển không có chữ nào thì giữ ảnh. Cả sách chỉ trang này. |
+| p1315 | Nhỏ | Số 1–7 trên hình lục giác rơi thành dòng lẻ, lệch khỏi mục. |
+| p1352 | Nhỏ | Tiêu đề 4.2.1 lặp (một lần tiêu đề, một lần trong SVG). |
+| p1306 | Sai | Mất biểu đồ Philips (EUR 289 M, 1.74 B…): VLM đã chuyển đúng thành bảng nhưng bản clone bố cục (chỉ có khung tiêu đề Exhibit 7) thay chỗ hình. Thử điều kiện "clone thiếu số của hình" trên cả sách: nhiều trang sơ đồ tốt bị bắt nhầm (số rác trong đầu ra VLM) nên chưa sửa. |
+
+## Tổng kết đợt 3–10 (112 trang, bản v6)
+
+| | Đúng | Nhỏ | Sai |
+|---|---|---|---|
+| Số trang | 63 | 38 | 11 (5 đã sửa, 6 còn mở) |
+
+Đã sửa trong code (có test): phân số chồng có số mũ (p697), bảng engine mất nhãn hàng dựng lại bằng SVG (p1002),
+đoạn văn lặp cạnh SVG khi chữ căn đều (36 đoạn cả sách), đầu ra VLM rỗng (p1374), cùng các lỗi ở đợt 4–5.
+
+Còn mở:
+- Bảng mất số hoặc nhãn: p1044, p598 (bảng hưu trí), p1146 (nhãn dính một ô), p1049 (bảng tổng quan, engine có `<table` nên bỏ qua bước sơ đồ vector).
+- Tài khoản chữ T rối (p1191); MinerU bỏ sót dòng trên trang có lớp chữ (p1230).
+- Clone bố cục thay mất hình đã chuyển tốt (p1306).
+- Lỗi Nhỏ hay gặp: số thứ tự trên hình rơi lẻ hay mất, bảng trải phẳng thành dòng, tiêu đề lặp hoặc sai chỗ.
+
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 
 File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,

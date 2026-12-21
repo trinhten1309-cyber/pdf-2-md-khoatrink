@@ -238,3 +238,31 @@ def test_lost_borderless_table_is_rebuilt_as_svg(tmp_path):
     r = svg_clone_page(doc[0], pl.pages[0], body, set(), pymupdf.Rect(lost[0]))
     assert r["accepted"] and "15,080" in r["html"] and "Cash contributions" in r["html"]
     assert lost_number_rects(doc, pl, {0: body + " 13,950 15,100 1,116 1,208 15,080 16,620"}, set()) == {}
+
+
+def test_engine_table_without_row_labels_is_rebuilt_and_the_copy_dropped(tmp_path):
+    import pdfplumber
+    import pymupdf
+
+    from pdf2md.figures.layout import _lost_label_rect
+    from pdf2md.merge import strip_cloned_text
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=453, height=306)
+    rows = [("Other net assets", "36,450", "42,950"), ("Share capital", "20,000", "20,000"),
+            ("Retained earnings", "16,450", "21,325")]
+    for i, (label, a, b) in enumerate(rows):
+        y = 120 + 20 * i
+        page.insert_text((20, y), label, fontsize=7)
+        page.insert_text((150, y), a, fontsize=7)
+        page.insert_text((200, y), b, fontsize=7)
+    pdf = tmp_path / "t.pdf"
+    doc.save(pdf)
+    body = ("Retained earnings\n\n<table><tr><td>36,450</td><td>42,950</td></tr><tr><td>20,000</td><td>20,000</td></tr>"
+            "<tr><td>16,450</td><td>21,325</td></tr></table>")
+    with pdfplumber.open(pdf) as pl:
+        rect = _lost_label_rect(doc[0], pl.pages[0], body)
+    assert rect is not None and rect[1] < 120 - 7 and rect[3] > 160
+    assert _lost_label_rect(doc[0], pdfplumber.open(pdf).pages[0], body.replace("<table", "<p")) is None
+    svg = "<svg>" + "".join(f"<text>{c}</text>" for r in rows for c in r) + "</svg>"
+    assert "<table" not in strip_cloned_text(body, svg)

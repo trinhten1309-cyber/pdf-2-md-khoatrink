@@ -680,6 +680,9 @@ def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost:
                 and not re.fullmatch(r"(19|20)\d\d", n)]
         have = set(_LOST_NUM.findall(bodies[idx]))
         if sum(n not in have for n in nums) < max(min_lost, 0.3 * len(nums)):
+            if (rect := _lost_label_rect(doc[idx], pl.pages[idx], bodies[idx])) is not None:
+                out[idx] = rect
+            pl.pages[idx].flush_cache()
             continue
         ws = [w for w in pl.pages[idx].extract_words() if w["top"] > HEADER_Y + 20
               and (m := _LOST_NUM.search(w["text"])) and m.group() not in have and len(re.sub(r"\D", "", m.group())) >= 3]
@@ -689,6 +692,39 @@ def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost:
             out[idx] = [0, min(w["top"] for w in ws) - 30, x1, max(w["bottom"] for w in ws) + 2]
         pl.pages[idx].flush_cache()
     return out
+
+
+def _lost_label_rect(page, ppage, body: str, min_lost: int = 2) -> list | None:
+    """Bảng của engine có đủ số nhưng mất cột nhãn hàng (p1002: hàng "Other net assets", "Share capital" chỉ còn số):
+    hàng PDF gồm nhãn chữ ngắn cách xa ≥2 số, mà nhãn không có ở đâu trong chữ engine của trang. ≥`min_lost` hàng và ≥30% số hàng
+    như vậy → vùng [x0, y0, x1, y1] bao các hàng (dựng lại bằng SVG như bảng bị sót)."""
+    if "<table" not in body:
+        return None
+    text = _norm_text(body)
+    rows: dict[int, list] = {}
+    for w in ppage.extract_words():
+        if w["top"] > HEADER_Y + 20 and w["x1"] < NOTES_X + 2:
+            rows.setdefault(round(w["top"] / 3), []).append(w)
+    labelled, lost = [], []
+    for ws in rows.values():
+        ws.sort(key=lambda w: w["x0"])
+        k = next((i for i, w in enumerate(ws) if re.fullmatch(r"[($]?-?\d[\d,.]*\)?%?|-", w["text"])), len(ws))
+        label = " ".join(w["text"] for w in ws[:k])
+        # nhãn hàng bảng: ngắn, cách xa cột số đầu tiên (câu văn có số thì số nằm sát chữ)
+        if k == 0 or k > 6 or len(ws) - k < 2 or not re.search(r"[A-Za-z]{3}", label) or ws[k]["x0"] - ws[k - 1]["x1"] < 20:
+            continue
+        labelled.append(ws)
+        if _norm_text(re.sub(r"\(.*", "", label)) not in text:
+            lost.append(ws)
+    if len(lost) < max(min_lost, 0.3 * len(labelled)):
+        return None
+    x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in ppage.extract_words()) \
+        else page.rect.width
+    return [0, min(w["top"] for ws in labelled for w in ws) - 30, x1, max(w["bottom"] for ws in labelled for w in ws) + 2]
+
+
+def _norm_text(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
 def page_bodies(raw: str) -> dict[int, str]:

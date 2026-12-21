@@ -289,7 +289,8 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
     `outside`: các dòng chữ PDF nằm ngoài bản clone — dòng Markdown trùng chúng luôn được giữ."""
     target = _norm(clone_html)
     out_text = "".join(_norm(t) for t in outside or ())  # nối liền: đoạn nhiều dòng PDF vẫn khớp
-    table_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower())) if bag else set()
+    clone_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower()))
+    table_words = clone_words if bag else set()
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
     lines = groups | {_norm(t) for t in re.findall(r"<text[^>]*>(.*?)</text>", clone_html)}
@@ -330,7 +331,9 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
             continue
         words = [w for w in (_norm(w) for w in badge.sub("", re.sub(r"<[^>]+>", " ", s)).split()) if w]
         toks = re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", s).lower())
-        if table_words and toks and all(t in table_words for t in toks) and any(t[0].isdigit() for t in toks):
+        # bảng engine mà mọi chữ/số đều có trong bản clone: bảng mất nhãn hàng đã dựng lại bằng SVG (p1002)
+        words_in = table_words or (clone_words if s.startswith("<table") else set())
+        if words_in and toks and all(t in words_in for t in toks) and any(t[0].isdigit() for t in toks):
             drop()
             dropped_prev = True
             continue

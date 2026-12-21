@@ -205,6 +205,20 @@ phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example 
 | p784 | Nhỏ | Hai gạch đầu dòng IAS 2 / IAS 8 dính một dòng; bước 3 đứng trước bước 2. |
 | p825 | Nhỏ | Tiêu đề "3.1 Power" thành "3.1 .1 > Power". |
 
+## Đợt 7 (bản v6, 2026-12-21)
+
+8 Đúng, 5 Nhỏ, 1 Sai → đã sửa.
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p862, p927, p944, p954, p958, p966, p967, p984 | Đúng | |
+| p1002 | Sai → Đúng | Bảng (a)/(b)/(c) còn đủ số nhưng mất cột nhãn hàng ("Other net assets", "Share capital"…): số không còn nghĩa. Sửa: `layout._lost_label_rect` — hàng PDF có nhãn ngắn cách xa ≥2 số mà nhãn không có trong chữ engine (≥2 hàng, ≥30%) → dựng lại vùng bảng bằng SVG; bảng engine trùng hết chữ/số với SVG thì bỏ. Cả sách chỉ trang này (số bảng 326 → 325). |
+| p835 | Nhỏ | Mất số 1–4 trên vòng; ô chữ dưới trái đè lên vòng tròn. |
+| p889 | Nhỏ | Mất bong bóng "$23,000 - $20,000". |
+| p955 | Nhỏ | 4 bút toán Dr/Cr dính một dòng. |
+| p961 | Nhỏ | "full disposal…" nằm ngoài SVG, mất khung. |
+| p1011 | Nhỏ | Mất số 1–3; dòng "Consolidated statement of financial position:" lặp dưới SVG. |
+
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 
 File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,

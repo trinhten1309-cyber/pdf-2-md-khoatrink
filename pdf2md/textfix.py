@@ -26,7 +26,7 @@ def vocabulary(page_text: str) -> set[str]:
 
 def _split(word: str, vocab: set[str]) -> str | None:
     low = word.lower().replace("\u2019", "'")  # cùng độ dài: vị trí tách dùng lại cho từ gốc
-    if len(low) < 5 or low in vocab:
+    if len(low) < 4 or low in vocab:
         return None
     digits = low[0].isdigit()
     if not digits:
@@ -42,9 +42,30 @@ def _split(word: str, vocab: set[str]) -> str | None:
             score = min(len(left), len(right))
             if best is None or score > best[0]:
                 best = (score, i)
-    if best is None:
+    if best is not None:
+        return word[:best[1]] + " " + word[best[1]:]
+    if digits:
         return None
-    return word[:best[1]] + " " + word[best[1]:]
+    cuts = _segment(low, vocab)  # nhiều từ dính: "shouldbereclassified" → "should be reclassified"
+    if not cuts:
+        return None
+    return " ".join(word[a:b] for a, b in zip([0] + cuts, cuts + [len(word)]))
+
+
+def _segment(low: str, vocab: set[str], max_parts: int = 6) -> list[int] | None:
+    """Vị trí cắt chia `low` thành ít mảnh nhất (2..max_parts), mỗi mảnh là một từ có trong trang (hoặc "a")."""
+    n = len(low)
+    best: list[list[int] | None] = [None] * (n + 1)
+    best[0] = []
+    for j in range(1, n + 1):
+        for i in range(0, j):
+            piece = low[i:j]
+            if best[i] is not None and (piece in vocab or piece == "a") and (best[j] is None or len(best[i]) + 1 < len(best[j])):
+                best[j] = best[i] + [i]
+    cuts = best[n]
+    if cuts is None or not (2 <= len(cuts) <= max_parts):
+        return None
+    return cuts[1:]
 
 
 def split_joined_words(md: str, vocab: set[str]) -> str:

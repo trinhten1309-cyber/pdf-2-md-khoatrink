@@ -17,6 +17,8 @@ import json
 import re
 from pathlib import Path
 
+from ..textfix import split_joined_words, vocabulary
+
 NOTES_X = 272          # slide có cột "Your Notes" bên phải từ x≈274 pt
 HEADER_Y = 30          # dòng đầu trang (tên chương + số trang)
 MIN_FILL = 0.45        # tỉ lệ ô có nội dung tối thiểu của lưới
@@ -797,6 +799,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         except Exception as exc:  # noqa: BLE001 - lỗi một trang không dừng cả sách
             r = {"accepted": False, "html": None, "info": "", "reasons": [f"lỗi: {exc!r}"], "kind": None}
         pl.pages[idx].flush_cache()
+        if r["accepted"] and r["html"]:  # dòng chữ khít (dòng cuối đoạn căn đều): pdfplumber nối từ — tách lại
+            r["html"] = split_joined_words(r["html"], vocabulary(doc[idx].get_text()))
         rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
                "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"],
                "source": "vector" if idx in vector else "figure"}

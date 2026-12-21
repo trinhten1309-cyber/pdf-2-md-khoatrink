@@ -189,3 +189,22 @@ phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example 
 | p548 | Nhỏ | 4 gạch đầu dòng (IFRS 5…, IAS 19…) trải thành một đoạn. |
 | p591 | Nhỏ | Bảng pro-forma trải thành dòng (đủ số); mất hộp chú thích "Referring for each components to present in Step 2". |
 | p634 | Nhỏ | Ô "–" của hàng Tax base để trống. |
+
+## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
+
+File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,
+nhiễu, chấm bụi, JPEG 55, không lớp chữ; 2 trang giữ chữ (p437, p545). Bản giả lập khá nặng (mờ hơn 8 trang thử
+trước).
+
+- **Định tuyến**: đúng 28/30 trang ảnh, 2 trang chữ đi đường thường. Xoay thẳng đo được góc từng trang.
+- **Thời gian**: tổng 1352 s (cài 109 s, pipeline 1209 s: làm sạch 87 s, MinerU ~2 phút, Qwen hình 12 × 33 s,
+  Qwen chép trang 15 × 31 s). ≈ 45 s/trang khi bật Qwen cho cả hình lẫn trang.
+- **Chất lượng (xem 24 trang)**: 6 Đúng, 9 Nhỏ, 9 Sai.
+  - Tốt: đoạn văn dài (p385, p1058), bảng có khung (p387, p584, p634, p239), trang chữ.
+  - Sai 1 — SVG OpenCV vẽ cả nhiễu nền thành mảng xám (p141, p160, p178, p445, p869).
+  - Sai 2 — mất hàng bảng không khung (p1039 mất Goodwill/Intangible/388; p1206 mất 4 hàng cuối).
+  - Sai 3 — số sai mà không bị đánh dấu: p385 "$77 million" → "$7 million", mất "x 6/12"; p983 "$143,0000";
+    p402 ô bảng "Carying aounsets 20".
+  - Chữ OCR kém được đánh dấu `==…==` đúng quy định (p107, p188, p1384), nhưng p188/p1384 nhiều đoạn rác.
+- **Lỗi hạ tầng**: Kaggle không cài pymupdf/pdfplumber nên bước clone bố cục trang chữ bị bỏ qua —
+  sửa `remote_run.py` cài `pdf2md[layout]`.

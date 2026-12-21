@@ -236,7 +236,7 @@ def main() -> None:
     for spec in PARAMS.get("pip") or []:
         sh(f'{py} -m pip install -q "{spec}"')
     sh(f'{py} -m pip install -q "transformers>=4.57,<5" accelerate rapidocr_onnxruntime opencv-python-headless')
-    sh(f"{py} -m pip install -q -e {SRC}")
+    sh(f'{py} -m pip install -q -e "{SRC}[layout]"')  # pymupdf + pdfplumber: clone SVG/bảng từ nét vector
     sh("npm i -g --silent katex @mermaid-js/mermaid-cli")
     # Thư viện hệ thống cho Chrome của mermaid-cli (thiếu thì mmdc báo "Failed to launch the browser").
     libs = ("libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 "

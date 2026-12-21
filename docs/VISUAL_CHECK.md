@@ -190,6 +190,21 @@ phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example 
 | p591 | Nhỏ | Bảng pro-forma trải thành dòng (đủ số); mất hộp chú thích "Referring for each components to present in Step 2". |
 | p634 | Nhỏ | Ô "–" của hàng Tax base để trống. |
 
+## Đợt 6 (bản v6, 2026-12-21)
+
+7 Đúng, 6 Nhỏ, 1 Sai → đã sửa.
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p682, p685, p690, p745, p810, p819, p826 | Đúng | |
+| p697 | Sai → Đúng | Công thức chiết khấu "$10m × 1/(1+0.08)¹⁰" bị trải thành "1(1+0.08)10". Sửa: `fractions._formula_fractions` — tử/mẫu lấy theo vạch phân số, mẩu nằm cao hơn mẫu là số mũ → "1/(1+0.08)^10". Cả sách chỉ trang này có dạng đó. |
+| p655 | Nhỏ | Hai gạch đầu dòng cuối dính một dòng; mất huy hiệu "02". |
+| p657 | Nhỏ | "3. Steps" đứng trước "SUMMARY"; mất dấu "=", "×" trong chuỗi công thức. |
+| p732 | Nhỏ | Tiêu đề "2.1 Definition" thành "1. Definition". |
+| p773 | Nhỏ | SVG thiếu dải tiêu đề "IAS 8 BASIS OF PREPARATION…". |
+| p784 | Nhỏ | Hai gạch đầu dòng IAS 2 / IAS 8 dính một dòng; bước 3 đứng trước bước 2. |
+| p825 | Nhỏ | Tiêu đề "3.1 Power" thành "3.1 .1 > Power". |
+
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 
 File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,

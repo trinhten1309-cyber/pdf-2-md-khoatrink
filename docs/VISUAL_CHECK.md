@@ -219,6 +219,24 @@ phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example 
 | p961 | Nhỏ | "full disposal…" nằm ngoài SVG, mất khung. |
 | p1011 | Nhỏ | Mất số 1–3; dòng "Consolidated statement of financial position:" lặp dưới SVG. |
 
+## Đợt 8 (bản v6, 2026-12-21)
+
+6 Đúng, 5 Nhỏ, 3 Sai (chưa sửa).
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p1039, p1072, p1074, p1097, p1114, p1117 | Đúng | p1039 là SVG dựng lại. |
+| p1024 | Nhỏ | Bảng bị dàn thành một đoạn văn, số còn đủ. |
+| p1028 | Nhỏ | Đoạn văn lặp dưới SVG; mất số 01–04. |
+| p1105 | Nhỏ | Tiêu đề "4. Current Developments" nằm sau SVG; một ô trống. |
+| p1138 | Nhỏ | Một ô trống. |
+| p1139 | Nhỏ | Mất gạch chân và căn cột. |
+| p1044 | Sai | Bảng hưu trí mất các số (10), 7, (3). |
+| p1049 | Sai | Bảng tổng quan rối, mất các mục cột I/II. Engine có `<table` nên bước sơ đồ vector bỏ qua trang này. |
+| p1146 | Sai | Ba nhãn dính vào một ô, không rõ nhãn nào đi với số nào; tiêu đề 4.3 đứng trước 4.2. |
+
+Đã thử mở rộng `_lost_label_rect` xét từng hàng (nhãn + số đầu tiên) để bắt p1044: cả sách bị đánh dấu 45 trang, đa số là bút toán Dr/Cr hay bảng mà MinerU chỉ viết khác khoảng trắng. Quá nhiều báo nhầm nên đã bỏ, giữ bản cũ (chỉ p1002). Cùng bảng hưu trí ở p598 cũng mất số như p1044 — cần cách khác: so số của hàng có nhãn với chữ engine thay vì so cả nhãn.
+
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 
 File thử (không commit): 30 trang SBR — 28 trang thành ảnh xám 200 dpi, nghiêng ±1.5°, mực nhạt, nền ngả, mờ,

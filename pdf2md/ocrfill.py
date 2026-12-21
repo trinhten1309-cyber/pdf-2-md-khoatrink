@@ -178,7 +178,11 @@ def settle_edges(cache: dict[str, list[dict]]) -> set[str]:
         h = max((ln["bbox"][3] for ln in lines), default=0)
         for ln in lines:
             sig = _edge_sig(ln["text"])
-            if ln.get("edge") and ln["bbox"][1] >= h / 2 and sig and bottom[sig] < 2 and len(ln["text"]) >= 12:
+            if not ln.get("edge") or ln["bbox"][1] < h / 2:
+                continue
+            if sig and bottom[sig] < 2 and len(ln["text"]) >= 12:
+                ln["edge"] = False
+            elif _same_row(ln, [o for o in lines if not o.get("edge")]):  # ô số của hàng bảng sát mép (p1206)
                 ln["edge"] = False
     return {s for s, c in top.items() if c >= max(2, 0.3 * n) and len(s) >= 3}
 
@@ -312,6 +316,11 @@ def split_bullets(md: str, lines: list[dict]) -> str:
         items = [" ".join(words[a:b]) for a, b in zip(cuts, cuts[1:] + [len(words)])]
         out.append("\n\n".join(parts + ["\n".join(f"- {t}" for t in items)]))
     return "\n\n".join(out)
+
+
+def _same_row(ln: dict, others: list[dict]) -> bool:
+    cy, hh = (ln["bbox"][1] + ln["bbox"][3]) / 2, ln["bbox"][3] - ln["bbox"][1]
+    return any(abs((o["bbox"][1] + o["bbox"][3]) / 2 - cy) < 0.5 * hh for o in others)
 
 
 class PageOCR:
@@ -507,10 +516,26 @@ def table_from_lines(lines: list[dict], top: float = 0.12, min_numeric_rows: int
 
     best: list[list[dict]] = []
     run: list[list[dict]] = []
+    def lone(row: list[dict], ref: dict) -> bool:
+        return len(row) == 1 and not _is_num(row[0]["text"]) and abs(row[0]["bbox"][0] - ref["bbox"][0]) < 20
+
+    def label_row(i: int) -> bool:
+        """Nhãn đứng một mình ("Non-current assets", "Satisfied by") theo sau (tối đa 2 nhãn nữa) là hàng có số."""
+        if len(rows[i]) != 1:
+            return False
+        j = i + 1
+        while j < len(rows) and j <= i + (2 if run else 0) and lone(rows[j], rows[i][0]):
+            j += 1
+        return (j < len(rows) and split(rows[j]) and lone(rows[i], run[0][0] if run else rows[j][0])
+                and rows[i][0]["bbox"][2] < min(x["bbox"][0] for x in rows[j][1:]))  # nằm gọn trong cột nhãn
+
+    def subtotal(row: list[dict]) -> bool:
+        """Số đứng một mình thẳng cột số của bảng (dòng cộng "388", p1039)."""
+        return len(row) == 1 and bool(run) and _is_num(row[0]["text"]) and any(
+            _is_num(x["text"]) and abs(x["bbox"][2] - row[0]["bbox"][2]) < 25 for r in run for x in r[1:])
+
     for i, row in enumerate(rows):
-        lone_label = len(row) == 1 and run and not _is_num(row[0]["text"]) and \
-            abs(row[0]["bbox"][0] - run[0][0]["bbox"][0]) < 20 and i + 1 < len(rows) and split(rows[i + 1])
-        if split(row) or lone_label:
+        if split(row) or label_row(i) or subtotal(row):
             run.append(row)
         else:
             if sum(any(_is_num(x["text"]) for x in r) for r in run) > sum(any(_is_num(x["text"]) for x in r) for r in best):
@@ -696,3 +721,99 @@ def restore_heading_numbers(md: str, lines: list[dict], levels: dict[int, int]) 
             row = f"{hashes} {num}. {text}" if depth == 1 else f"{hashes} {num} {text}"
         out.append(row)
     return "\n".join(out)
+
+
+# Số tiền một chữ số vẫn soát khi có "$" trước hoặc đơn vị sau ("$7 million" đọc thiếu từ "$77 million", p385).
+_MD_NUM = re.compile(r"(?<![\w.,])(\\?\$\s?)?(\d[\d,]*(?:\.\d+)?)"
+                     r"(?:(\s?(?:million|billion|bn|m|%))(?![a-z])|(?![^\WxX]|,|\.\d))")  # "36x100/80": x dính sau số vẫn là phép nhân
+_OCR_NUM = re.compile(r"\d[\d,.oO]*")
+
+
+def _ocr_num(s: str) -> str:
+    """Số OCR đọc "0" thành "o" ("s3,o0o"): giữ "o" cuối khi đủ nhóm nghìn, không thì là chữ dính sau ("8omillion")."""
+    s = s.rstrip(".,")
+    while s[-1:] in ("o", "O") and not re.search(r"[.,][\doO]{3}$", s):
+        s = s[:-1].rstrip(".,")
+    return s
+
+
+def _num_key(s: str) -> str:
+    s = re.sub(r"[oO]", "0", s)
+    s = re.sub(r"\.(?=\d{3}(?!\d))", "", s).replace(",", "")  # dấu nghìn (OCR hay đọc "," thành ".")
+    return s.rstrip(".,")
+
+
+def _ctx(text: str, start: int, end: int, n: int = 3) -> tuple[str, str]:
+    """`n` ký tự chữ/số ngay trước và ngay sau (bỏ dấu cách, chữ thường) — chữ OCR hay dính liền."""
+    before = re.sub(r"[^a-z0-9]", "", text[max(0, start - 4 * n):start].lower())[-n:]
+    after = re.sub(r"[^a-z0-9]", "", text[end:end + 4 * n].lower())[:n]
+    return before, after
+
+
+def check_numbers(md: str, lines: list[dict], min_ocr_numbers: int = 5) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """Soát số của trang ảnh với số OCR phụ (RapidOCR) của cùng trang. Số trong Markdown không có trong OCR:
+    nếu OCR có đúng một số giống nó (chứa nhau hoặc lệch một chữ số), cùng chữ đứng trước/sau, và số đó trong
+    OCR nhiều hơn trong Markdown → thay (p385 "$7 million" → "$77 million", p983 "$143,0000" → "$143,000");
+    không thì tô ==số== để người đọc soát. Trả (Markdown mới, [(cũ, mới)], [số đã tô])."""
+    from collections import Counter
+    from difflib import SequenceMatcher
+
+    ocr_text = "\n".join(ln["text"] for ln in lines)
+    found = []  # (key, chữ gốc, trước, sau)
+    for m in _OCR_NUM.finditer(ocr_text):
+        t = _ocr_num(m.group())
+        b, a = _ctx(ocr_text, m.start(), m.start() + len(t))
+        found.append((_num_key(t), t, b.rstrip("s"), a))  # "s" trước số thường là "$" đọc sai
+    ocr_norm = re.sub(r"[^a-z0-9]", "", ocr_text.lower())
+    if len(found) < min_ocr_numbers:
+        return md, [], []
+    ocr_count = Counter(k for k, *_ in found)
+    md_count = Counter(_num_key(m.group(2)) for m in _MD_NUM.finditer(md))
+    fixed: list[tuple[str, str]] = []
+    marked: list[str] = []
+
+    def similar(a: str, b: str) -> bool:
+        return a in b or b in a or (len(a) == len(b) and SequenceMatcher(None, a, b).ratio() >= 0.75)
+
+    def fix_line(line: str) -> str:
+        if line.lstrip().startswith(("<!--", "<svg", "<div", "![", "#")):  # tiêu đề: số mục, không phải số liệu
+            return line
+        plain = re.sub(r"<[^>]*>", lambda t: " " * len(t.group()), line)
+        # chỉ soát chữ ngoài thẻ HTML, ngoài link ảnh và ngoài đoạn đã tô
+        keep = [(m.start(), m.end()) for m in re.finditer(r"<[^>]*>|!\[[^\]]*\]\([^)]*\)|==[^=\n]+==|<mark>.*?</mark>", line)]
+        out, pos = [], 0
+        for m in _MD_NUM.finditer(line):
+            if any(s <= m.start() < e for s, e in keep):
+                continue
+            num = m.group(2)
+            key = _num_key(num)
+            if not (len(re.sub(r"\D", "", num)) >= 2 or m.group(1) or m.group(3)) or ocr_count[key] \
+                    or not key.strip("0.,"):  # "$000" là đơn vị cột
+                continue
+            b, a = _ctx(plain, m.start(2), m.end(2))
+            b = b[:-1] if m.group(1) and b.endswith("s") else b
+            cands = {k: t for k, t, ob, oa in found
+                     if k != key and similar(k, key) and ocr_count[k] > md_count[k] and ((b and ob == b) or (a and oa == a))}
+            out.append(line[pos:m.start(2)])
+            if len(cands) == 1:
+                k, t = next(iter(cands.items()))
+                new = re.sub(r"(?<=\d)[oO]|[oO](?=\d)", "0", t)
+                new = re.sub(r"\.(?=\d{3}(?!\d))", ",", new) if "." not in key else new
+                fixed.append((num, new))
+                md_count[k] += 1
+                out.append(new)
+            else:
+                b5, a5 = _ctx(plain, m.start(2), m.end(2), 5)
+                # chỉ tô khi OCR có đọc chữ quanh số (đọc ra số khác); OCR bỏ sót cả dòng thì không kết luận được
+                if not ((len(b5) == 5 and re.search(re.escape(b5) + r"s?[0-9o]", ocr_norm))
+                        or (len(a5) == 5 and re.search(r"[0-9o]" + re.escape(a5), ocr_norm))):
+                    out.append(num)
+                    pos = m.end(2)
+                    continue
+                marked.append(num)
+                out.append(f"<mark>{num}</mark>" if "<td" in line else f"=={num}==")
+            pos = m.end(2)
+        out.append(line[pos:])
+        return "".join(out)
+
+    return "\n".join(fix_line(ln) for ln in md.split("\n")), fixed, marked

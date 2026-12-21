@@ -77,8 +77,8 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
     todo = [p for p in pages if p.index in ocr_pages]
     if not todo:
         return
-    from .ocrfill import (PageOCR, bigrams, drop_running_heads, drop_unconfirmed_low, fill_blank_cells, fill_page,
-                          heading_levels, repair_words, restore_heading_numbers, settle_edges, split_bullets,
+    from .ocrfill import (PageOCR, bigrams, check_numbers, drop_running_heads, drop_unconfirmed_low, fill_blank_cells,
+                          fill_page, heading_levels, repair_words, restore_heading_numbers, settle_edges, split_bullets,
                           stacked_pairs, unglue_badges, unglue_words, word_counts)
 
     src = work_dir / "scan_clean.pdf"
@@ -112,6 +112,9 @@ def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
         p.text, added = fill_page(p.text, body)
         p.text, junk = drop_unconfirmed_low(p.text, body, counts)
         rows += [f"{p.index + 1}\txoá\t{a}\n" for a in junk]
+        p.text, nums, doubt = check_numbers(p.text, body)
+        rows += [f"{p.index + 1}\tsố\t{a}\t→ {b}\n" for a, b in nums]
+        rows += [f"{p.index + 1}\tsố?\t{a}\n" for a in doubt]
         p.text = unglue_words(split_bullets(p.text, body), pairs)
         p.text = re.sub(r"(?m)^(#+ .*)$", lambda m: re.sub(r"(?<=\S) {2,}(?=\S)", " ", m.group(1)), p.text)
         rows += [f"{p.index + 1}\tsửa\t{a}\t→ {b}\n" for a, b in fixed]

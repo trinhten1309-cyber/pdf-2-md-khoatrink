@@ -20,16 +20,34 @@ def trace_shapes(img, text_boxes: list[tuple[float, float, float, float]], k: in
     import numpy as np
 
     h, w = img.shape[:2]
-    mask = np.zeros((h, w), np.uint8)
+    # Xoá chữ: tô khung chữ bằng màu trung vị của viền ngay quanh nó (inpaint kéo vệt tia trên nền nhiễu — p141).
+    clean = img.copy()
     for x0, y0, x1, y1 in text_boxes:
-        cv2.rectangle(mask, (int(x0), int(y0)), (int(x1), int(y1)), 255, -1)
-    mask = cv2.dilate(mask, np.ones((7, 7), np.uint8))
-    clean = cv2.inpaint(img, mask, 7, cv2.INPAINT_TELEA) if mask.any() else img
-    blur = cv2.GaussianBlur(clean, (5, 5), 0).astype(np.int16)
-    q = (blur // 8).reshape(-1, 3)
+        x0, y0, x1, y1 = max(int(x0) - 3, 0), max(int(y0) - 3, 0), min(int(x1) + 3, w), min(int(y1) + 3, h)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        ring = np.concatenate([img[max(y0 - 3, 0):y0, x0:x1].reshape(-1, 3), img[y1:y1 + 3, x0:x1].reshape(-1, 3),
+                               img[y0:y1, max(x0 - 3, 0):x0].reshape(-1, 3), img[y0:y1, x1:x1 + 3].reshape(-1, 3)])
+        if len(ring):
+            clean[y0:y1, x0:x1] = np.median(ring, axis=0).astype(img.dtype)
+    clean = cv2.medianBlur(clean, 5)  # nhiễu hạt, chấm bụi của bản scan
+    sharp = cv2.GaussianBlur(clean, (5, 5), 0).astype(np.int16)
+    # Khung nền nhạt gần màu giấy bị nhiễu làm vỡ vụn thành hình nêm (p141): màu khối lấy từ ảnh làm mịn mạnh;
+    # nét viền mảnh (khung chỉ có viền, p445) lấy từ ảnh ít mịn để không bị xoá mất.
+    smooth = cv2.bilateralFilter(cv2.GaussianBlur(clean, (0, 0), 2.5), 9, 30, 9).astype(np.int16)
+    q = (smooth // 8).reshape(-1, 3)
     mode = int(np.bincount(q[:, 0] * 1024 + q[:, 1] * 32 + q[:, 2]).argmax())
     bg = np.array([mode // 1024, (mode // 32) % 32, mode % 32]) * 8 + 4
-    fg = np.abs(blur - bg).sum(2) > 18
+    diff = np.abs(smooth - bg).sum(2)
+    near = diff[diff < 40]  # độ lệch của nền quanh màu nền: ảnh nhiễu → ngưỡng cao hơn
+    thr = max(18, 3 * float(near.std()) if near.size else 18)
+    # viền xám nhạt của bản scan mờ chỉ lệch ~20 (p445): nhận khi là đoạn thẳng ngang/dọc dài, không phải đốm nhiễu
+    weak = ((np.abs(sharp - bg).sum(2) > 18) & (diff <= thr)).astype(np.uint8)
+    run = max(15, min(h, w) // 30)
+    line = (cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, run), np.uint8))
+            | cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((run, 1), np.uint8))).astype(bool)
+    fg = (diff > thr) | line
+    blur = np.where(line[..., None], sharp, smooth)
     blur8 = blur.astype(np.uint8)
     lab_img = cv2.cvtColor(blur8, cv2.COLOR_RGB2LAB)
     vals = lab_img[fg].reshape(-1, 3).astype(np.float32)
@@ -65,6 +83,9 @@ def trace_shapes(img, text_boxes: list[tuple[float, float, float, float]], k: in
             if a / (bw * bh) > 0.85:
                 d = f"M{x} {y}h{bw}v{bh}h{-bw}Z"
             else:
+                hull = cv2.contourArea(cv2.convexHull(c))
+                if hull and a / hull < 0.6 and abs(np.array([r, g, b]) - bg).sum() < 2.5 * thr:
+                    continue  # mảng loang nhạt, méo (nhiễu nền, bóng mờ) — không phải hình vẽ
                 ap = cv2.approxPolyDP(c, 0.01 * cv2.arcLength(c, True), True)
                 d = "M" + "L".join(f"{p[0][0]} {p[0][1]}" for p in ap) + "Z"
             shapes.append((a, f'<path d="{d}" fill="{color}"/>', (x, y, x + bw, y + bh)))
@@ -161,7 +182,9 @@ def diagram_region(img, lines: list[dict], shapes=None, min_boxes: int = 3, top:
             if any(_center_in(t, b) for t in stop):
                 continue
             x_ov = min(b[2], x1) - max(b[0], x0)
-            touches = x_ov > 0 and b[1] < y1 and b[3] > y0
+            # hình chỉ chạm mép vùng mà phần lớn nằm ngoài (bóng mờ, nhiễu ở cột ghi chú — p141) không kéo vùng ra
+            wraps = b[0] <= x0 and b[2] >= x1
+            touches = (x_ov >= 0.5 * (b[2] - b[0]) or wraps) and b[1] < y1 and b[3] > y0
             stacked = x_ov > 0.5 * min(b[2] - b[0], x1 - x0) and (0 <= b[1] - y1 <= gap or 0 <= y0 - b[3] <= gap)
             if touches or stacked:
                 x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])

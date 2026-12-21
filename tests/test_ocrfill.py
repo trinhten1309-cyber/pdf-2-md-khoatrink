@@ -237,3 +237,41 @@ def test_stacked_pairs_and_blank_cells():
     assert out.count("<td>…</td>") == 6 and out.startswith("<table><tr><td>PO</td><td></td>")
     lone = "<table><tr><td>Note</td><td>*</td></tr></table>"
     assert fill_blank_cells(lone) == lone
+
+
+def test_check_numbers_fixes_a_misread_amount_from_the_ocr_and_marks_doubtful_ones():
+    from pdf2md.ocrfill import check_numbers
+
+    def L(t):
+        return {"text": t, "bbox": (0, 0, 10, 10)}
+
+    ocr = [L("Thefairvaluelesscostsofdisposalatthatdatewas s77million."), L("revised value of 77million"),
+           L("held at s77million within current assets"), L("carrying amount (s79m) and $76 million"),
+           L("Carryingamount( $143.000x65%"), L("Notional goodwill (38x100/80) 47.5"), L("$000 125 140")]
+    md = ("The fair value less costs of disposal at that date was \\$7 million.\n\n"
+          "revised value of \\$77 million, held at \\$77 million and (\\$79m) and \\$76 million\n\n"
+          "<table><tr><td>$143,0000 x 65% Carrying amount</td></tr><tr><td>$000</td></tr></table>\n\n"
+          "Notional goodwill (36x100/80) 47.5\n\n## 2.4 Heading 9\n\nunder IAS 16) to profit")
+    out, fixed, marked = check_numbers(md, ocr)
+    assert ("7", "77") in fixed and "was \\$77 million." in out
+    assert ("143,0000", "143,000") in fixed and "$143,000 x 65%" in out
+    assert marked == ["36"] and "==36==" in out  # OCR đọc được chữ quanh số nhưng ra số khác
+    assert "IAS 16)" in out and "## 2.4 Heading 9" in out and "<td>$000</td>" in out
+
+
+def test_table_from_lines_keeps_label_rows_subtotals_and_a_row_at_the_bottom_edge():
+    from pdf2md.ocrfill import settle_edges, table_from_lines
+
+    def L(x0, y, x1, t, edge=False):
+        return {"text": t, "bbox": (x0, y, x1, y + 20), "edge": edge}
+
+    lines = [L(50, 100, 400, "Group statement of financial position"), L(50, 150, 200, "Non-current assets"),
+             L(50, 200, 250, "Property, plant and equipment"), L(670, 200, 700, "365"),
+             L(50, 250, 130, "Goodwill"), L(50, 300, 200, "Intangible assets"), L(680, 300, 700, "23"),
+             L(670, 350, 700, "388"), L(50, 400, 180, "Satisfied by"), L(50, 450, 100, "Cash"),
+             L(650, 450, 700, "1,000", edge=True)]
+    settle_edges({"0": lines})
+    html = table_from_lines(lines, top=0)
+    for cell in ("Non-current assets", "Goodwill", "<td></td><td>388</td>", "Satisfied by", "<td>Cash</td><td>1,000</td>"):
+        assert cell in html
+    assert "Group statement" not in html

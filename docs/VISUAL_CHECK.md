@@ -157,3 +157,21 @@ Cách soát: ảnh đôi (trang PDF | Markdown đã hiển thị), Claude xem t�
 
 Thêm: dòng "• A • B" (engine nối nhiều gạch đầu dòng) tách thành danh sách Markdown `- A` / `- B`
 (`textfix.bullet_lists`; 25 dòng nối, ~230 dòng "•" cả sách). Từ đợt 4 soát trên bản v6.
+
+## Đợt 4 (bản v6, 2026-12-21)
+
+8 Đúng, 5 Nhỏ, 1 Sai → đã sửa.
+
+| Trang | Đánh giá | Ghi chú |
+|---|---|---|
+| p303, p327, p338, p378, p379, p437 | Đúng | |
+| p311 | Đúng/Nhỏ | Nhãn ô 01 "The initial amount of the liability recognised" nằm ngoài SVG (dòng chữ trên hình); đủ chữ. |
+| p315 | Nhỏ | Các dòng kẻ để điền đáp án (Fill in the blanks) không có; "Required:" mất in đậm. |
+| p345 | Nhỏ → Đúng | Ô bảng MinerU dính chữ "thatdoesNOTtransfersubstantially", "oftheunderlying": code tách từ mới (c3069e8…5928646) chưa chạy lại collect trên v6. Áp lại cả sách: 11 dòng sửa (p79 "alisted", p133, p201, p410, p740, p1294…). |
+| p381 | Nhỏ | Tiêu đề "1.2 Scope" đứng trước SVG chứa cả sơ đồ 1.1 và thanh "1.2" — thứ tự mục lệch. |
+| p385 | Sai → Đúng | Phân số xếp chồng 6/12 thành "612" (đọc sai số). Sửa: `pdf2md/fractions.py` — tử/mẫu cỡ nhỏ cùng tâm, có vạch ngang giữa → "6/12". Cả sách sửa 10 chỗ trong chữ thường (p109, p316, p321, p337, p385, p994, p1006, p1007); phân số trong SVG vẫn xếp chồng như gốc. |
+| p387, p389 | Nhỏ | MinerU mất dòng "STATEMENT OF FINANCIAL POSITION AS AT 31 DECEMBER 20X3"; p387 tiêu đề cột hỏng "20X2 (0)", "20X1 ($$0)". |
+| p402 | Nhỏ | Tiêu đề "2. Impairment losses (Rhea)" lặp lại sau SVG (đã có trong SVG). |
+
+Kiểm chéo cả sách (`vc/missing.py`, dòng PDF ≥4 từ không có trong Markdown cuối của trang): 93 dòng / 74 trang,
+phần lớn là phân số trong SVG (chữ tách dòng), tiêu đề "Example … (Answer)" lặp bị gộp (chủ ý).

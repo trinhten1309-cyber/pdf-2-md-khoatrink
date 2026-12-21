@@ -55,6 +55,18 @@ def _fix_joined_words(pages: list[Page], pdf: str) -> None:
         pt = texts.get(p.index) if p.index >= 0 else None
         if pt and pt[2].strip():
             p.text = split_joined_words(p.text, vocabulary(pt[2]))
+    try:  # phân số xếp chồng bị trải phẳng ("x 612" → "x 6/12")
+        import fitz
+
+        from .fractions import fix_fractions, page_fractions
+        doc = fitz.open(pdf)
+    except Exception:  # noqa: BLE001
+        return
+    for p in pages:
+        if 0 <= p.index < len(doc):
+            fr = page_fractions(doc[p.index])
+            if fr:
+                p.text = fix_fractions(p.text, fr)
 
 
 def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:

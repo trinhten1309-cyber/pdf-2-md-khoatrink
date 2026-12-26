@@ -7,3 +7,8 @@ _logs/
 __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
+samples_suggest/
+samples_out/
+node_modules/
+.pytest_cache/
+.ruff_cache/

@@ -12,7 +12,7 @@ Một công cụ chạy **miễn phí, bằng model mở, trên GPU miễn phí*
 | Khung ghi chú, "Key term", ví dụ | Callout của Obsidian `> [!note]`, hoặc `<div>` |
 | Sơ đồ, flowchart | Khối code ` ```mermaid ` (Obsidian tự vẽ), hoặc HTML/CSS |
 | Biểu đồ cột, đường | Bảng số liệu HTML (kèm một câu tóm tắt xu hướng) |
-| Ảnh chụp, ảnh trang trí (bông hoa…) | **Mô tả bằng chữ** (callout `> [!info]`), ảnh gốc giữ trong `<details>` để đối chiếu. Chỉ áp dụng khi chắc chắn là ảnh chụp (xem mục 3a) |
+| Ảnh chụp, ảnh trang trí (bông hoa…) | **Mô tả bằng chữ** (callout `> [!info]`), ảnh gốc giữ trong callout gập `> [!quote]-` để đối chiếu. Chỉ áp dụng khi chắc chắn là ảnh chụp (xem mục 3a) |
 
 Nội dung kiến thức nằm hết trong file `.md`. Thư mục `assets/` chỉ còn chứa **ảnh gốc để đối chiếu** (quyết định 3). Khi đã tin kết quả, tắt `keep_original_in_details` là xoá được thư mục này.
 
@@ -22,7 +22,7 @@ Nội dung kiến thức nằm hết trong file `.md`. Thư mục `assets/` ch�
 |---|---|---|
 | 1 | Nền tảng chính | **Kaggle** (2× T4, chạy ngầm bằng Save & Run All). Colab chỉ là phương án phụ |
 | 2 | Ảnh chụp | **Mô tả bằng chữ**, kèm cơ chế chống nhầm sơ đồ hoặc bảng thành ảnh chụp (mục 3a) |
-| 3 | Giữ ảnh gốc để đối chiếu | **Có**, đặt trong `<details>` dưới mỗi hình đã chuyển |
+| 3 | Giữ ảnh gốc để đối chiếu | **Có**, đặt trong callout gập `> [!quote]-` dưới mỗi hình đã chuyển |
 | 4 | Đánh số trang | **Có** (xem bước 4) |
 | 5 | Repo GitHub | **Có** (xem mục 4) |
 
@@ -139,7 +139,7 @@ Có 4 lớp tín hiệu:
 Thiếu bất kỳ điều kiện nào thì hình đi theo nhánh chuyển đổi (bước 3b).
 
 **Lưới an toàn nếu vẫn nhầm:**
-- Ảnh gốc luôn nằm trong `<details>` ngay tại chỗ (quyết định 3), nên không mất thông tin.
+- Ảnh gốc luôn nằm trong callout gập ngay tại chỗ (quyết định 3), nên không mất thông tin.
 - `report.html` có mục riêng **"Ảnh đã mô tả bằng chữ"** dạng lưới ảnh nhỏ. Lướt khoảng 1 phút là phát hiện được hình bị nhầm.
 - File `overrides.yaml` cho phép sửa tay (ví dụ `fig_p057_03: diagram`) rồi **chỉ chạy lại bước 3** cho những hình đó, không phải OCR lại.
 
@@ -157,13 +157,13 @@ Thiếu bất kỳ điều kiện nào thì hình đi theo nhánh chuyển đổ
   - Mermaid: kiểm tra cú pháp bằng `@mermaid-js/mermaid-cli`.
   - LaTeX: kiểm tra bằng KaTeX.
 - Tuỳ chọn khi muốn chất lượng cao: dựng HTML thành ảnh bằng Playwright, rồi cho model so với ảnh gốc và chấm điểm.
-- Ảnh gốc để đối chiếu: `<details><summary>Ảnh gốc</summary><img src="assets/…"></details>`. Có thể tắt sau khi đã tin kết quả.
+- Ảnh gốc để đối chiếu: callout gập `> [!quote]- Ảnh gốc` + `> ![Ảnh gốc](assets/…)` (Obsidian không hiện `<img src>` tương đối trong `<details>`). Có thể tắt sau khi đã tin kết quả.
 - Định dạng cho ảnh chụp:
   ```
   > [!info] Ảnh minh hoạ (trang 57)
   > Ảnh chụp một nhóm kiểm toán viên đang họp…
   ```
-  Ngay dưới là `<details>` chứa ảnh gốc.
+  Ngay dưới là callout gập chứa ảnh gốc.
 
 **Bước 4 – Gộp**
 - Dùng lại logic của `merge_marker_batches.py` (đã chạy thử, hoạt động đúng).
@@ -259,8 +259,8 @@ Thứ tự này cố ý **đo trước, xây sau**. Giai đoạn 1 và 2 trả l
 
 | Rủi ro | Mức độ | Cách giảm |
 |---|---|---|
-| Sơ đồ hoặc bảng bị nhầm thành ảnh chụp, nên chỉ còn câu mô tả | **Cao** | 4 lớp tín hiệu, chỉ gán ảnh chụp khi mọi tín hiệu đồng ý (3a). Ảnh gốc giữ trong `<details>`. Lưới ảnh nhỏ trong báo cáo. Sửa tay bằng `overrides.yaml` |
-| Model nhỏ bịa số hoặc nối sai sơ đồ | **Cao** (tài liệu ôn thi) | Prompt cấm đoán và dùng `[?]` khi không rõ. Giữ ảnh gốc trong `<details>`. Tuỳ chọn chấm điểm bằng cách dựng lại hình rồi so sánh. Hình khó thì giữ ảnh |
+| Sơ đồ hoặc bảng bị nhầm thành ảnh chụp, nên chỉ còn câu mô tả | **Cao** | 4 lớp tín hiệu, chỉ gán ảnh chụp khi mọi tín hiệu đồng ý (3a). Ảnh gốc giữ trong callout gập. Lưới ảnh nhỏ trong báo cáo. Sửa tay bằng `overrides.yaml` |
+| Model nhỏ bịa số hoặc nối sai sơ đồ | **Cao** (tài liệu ôn thi) | Prompt cấm đoán và dùng `[?]` khi không rõ. Giữ ảnh gốc trong callout gập. Tuỳ chọn chấm điểm bằng cách dựng lại hình rồi so sánh. Hình khó thì giữ ảnh |
 | Qwen3-VL ở fp16 bị lỗi tràn số trên T4 | Trung bình | Kiểm tra ngay ở Giai đoạn 2. Dự phòng: bản nén 4-bit (GGUF hoặc AWQ), hoặc InternVL3.5-8B |
 | Chưa có benchmark nào đo việc chuyển sơ đồ sang Mermaid | Trung bình | Tự đo trên bộ mẫu ở Giai đoạn 2 |
 | Kaggle hoặc Colab ngắt phiên giữa chừng | Trung bình | Chạy tiếp theo batch (đã có), lưu kết quả xử lý hình theo từng hình |
@@ -275,3 +275,35 @@ Thứ tự này cố ý **đo trước, xây sau**. Giai đoạn 1 và 2 trả l
 3. Chạy xong Marker 1.10.2 cho sách Kiểm toán. Đây là đường cơ sở để so sánh.
 4. Chọn 30 trang mẫu (Giai đoạn 0).
 5. Viết notebook Kaggle cho Giai đoạn 1 (so sánh engine) và Giai đoạn 2 (phân loại và chuyển đổi hình).
+
+## 9. Tiến độ triển khai
+
+### Đã xong (code + test trên CPU)
+
+| Bước / giai đoạn | Mã nguồn | Ghi chú |
+|---|---|---|
+| 0. Router | `pdf2md/router.py`, `pdf2md/office.py` | Kiểm tra lớp chữ bằng `pypdf` trên 10 trang ngẫu nhiên, có chấm "chữ rác". Office/EPUB qua Pandoc hoặc MarkItDown, ảnh nhúng cũng đi qua bước 3 |
+| 1. Chia batch | `pdf2md/batching.py` | Thư mục `.partial` + file `DONE` (không nhận nhầm batch dở dang), log `_logs/`, N GPU chạy xen kẽ, `time_budget_hours` để kịp lưu trước khi Kaggle ngắt phiên |
+| 2. Engine | `pdf2md/engines/` | Marker 1.10.2, MinerU (pipeline), PaddleOCR-VL. Mọi engine ra cùng định dạng: `batch.md` (dấu trang chung) + `images/` + `blocks.json` |
+| 3a. Phân loại hình | `pdf2md/figures/signals.py`, `classify.py` | Đủ 4 lớp tín hiệu. Tín hiệu không đo được mặc định tính là **phản đối** gán ảnh chụp (`missing_signal: disagree`) |
+| 3b–3e. Chuyển hình | `pdf2md/figures/convert.py`, `prompts/`, `vlm.py`, `validate.py` | Prompt riêng cho từng loại. Kiểm tra bằng lxml, mermaid-cli, KaTeX (hoặc bản cơ bản nếu thiếu). Thử lại 1 lần, vẫn lỗi thì giữ ảnh. Lưu kết quả từng hình để chạy tiếp; `overrides.yaml` chỉ xử lý lại hình bị sửa |
+| 4. Gộp + trang | `pdf2md/merge.py`, `pdf2md/pages.py` | Đọc số trang in từ header/footer (lọc theo độ lệch phổ biến nhất, hỗ trợ số La Mã) **trước khi** xoá header/footer lặp. Nối từ bị gạch nối, chuẩn hoá cấp tiêu đề, dấu trang `visible/comment/off` |
+| 5. Báo cáo | `pdf2md/report.py`, `pipeline.make_zip` | `report.html` có lưới "Ảnh đã mô tả bằng chữ", danh sách hình lỗi, bảng mọi hình kèm tín hiệu |
+| Giai đoạn 0 | `pdf2md/tools/samples.py`, `samples/` | `suggest` gợi ý trang theo đặc trưng ảnh (lưới ảnh nhỏ), `extract` trích PDF mẫu + `sample_map.json` |
+| Giai đoạn 1 | `pdf2md/tools/compare.py`, `notebooks/kaggle_phase1_engines.ipynb` | Giây/trang, tiêu đề theo cấp, bảng, công thức, hình, chấm theo `samples/checklist.yaml`, độ giống chữ với `samples/reference/` |
+| Giai đoạn 2 | `pdf2md/tools/eval_figures.py`, `notebooks/kaggle_phase2_figures.ipynb` | Kiểm tra fp16 trên T4, tạo file nhãn mẫu, đếm nhầm nguy hiểm (phải bằng 0), dò lại ngưỡng từ tín hiệu đã lưu, không cần chạy lại VLM |
+| Giai đoạn 4 | `pdf2md/pipeline.py`, `notebooks/kaggle_run.ipynb`, `colab_run.ipynb` | Save & Run All. Chạy tiếp từ output của version trước (`RESUME_FROM`) |
+
+### Thay đổi so với bản kế hoạch ban đầu
+
+- **Marker giữ lại header/footer** (`keep_pageheader_in_output`, `keep_pagefooter_in_output`) để `pages.py` đọc được số trang in, sau đó tự xoá. Nếu engine vẫn bỏ mất số trang: đặt `pages.printed_offset` và `pages.body_start` trong `config.yaml`.
+- **Đếm chữ trong hình (tín hiệu 2):** Marker không trả chữ nằm trong vùng hình, nên dùng RapidOCR (CPU) hoặc Tesseract để đếm. Không có công cụ nào thì tín hiệu này "không đo được", và hình **không** bị gán ảnh chụp.
+- **Đường kẻ (tín hiệu 3)** đo trên biên ảnh thay vì vùng mực, để mảng tối lớn trong ảnh chụp không bị tính là đường kẻ.
+- Dòng tiêu đề Markdown không bao giờ bị coi là header lặp (tránh xoá nhầm kiểu "Activity 3.1", "Activity 3.2").
+
+### Việc còn lại (cần GPU hoặc PDF thật, làm trên Kaggle)
+
+1. Giai đoạn 0: chạy `samples suggest` trên sách, chọn khoảng 30 trang, điền `samples/README.md` và `samples/checklist.yaml`.
+2. Giai đoạn 1: chạy `kaggle_phase1_engines.ipynb` với 3 engine. **Kiểm chứng adapter MinerU và PaddleOCR-VL**, vì API hai engine này đổi nhanh và adapter được viết theo tài liệu, chưa chạy thật. Chọn engine chính.
+3. Giai đoạn 2: chạy `kaggle_phase2_figures.ipynb`, gán nhãn `samples/figure_labels.yaml`, dò ngưỡng, chọn 8B hay 4B. Sửa prompt trong `pdf2md/figures/prompts/` nếu chất lượng chưa đạt.
+4. Giai đoạn 3 và 6: soát `report.html` trên sách thật rồi tinh chỉnh.

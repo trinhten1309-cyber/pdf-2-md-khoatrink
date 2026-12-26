@@ -1,0 +1,20 @@
+{
+  "sample": {
+    "input_dataset": "khoatrink/sbr-samples",
+    "input_name": "sbr_sample.pdf",
+    "map_name": "sample_map.json",
+    "pip": ["mineru[core]>=2.6,<3"],
+    "config": {"engine": "mineru", "engine_options": {"formula": false}, "time_budget_hours": 3},
+    "publish_dataset": "khoatrink/pdf2md-out-sample",
+    "publish_every_min": 20
+  },
+  "full": {
+    "input_dataset": "khoatrink/strategic-business-reporting-acca",
+    "input_name": "SAPP_ACCA_SBR_Slide_Present_2425ver3.pdf",
+    "pip": ["mineru[core]>=2.6,<3"],
+    "config": {"engine": "mineru", "engine_options": {"formula": false}, "time_budget_hours": 11},
+    "publish_dataset": "khoatrink/pdf2md-out-sbr",
+    "publish_every_min": 45,
+    "resume": true
+  }
+}

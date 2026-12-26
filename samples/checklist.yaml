@@ -1,0 +1,30 @@
+# Checklist Giai đoạn 1: điều phải đúng ở từng trang mẫu (số trang PDF GỐC, tính từ 1).
+# pdf2md.tools.compare chấm mỗi engine theo file này.
+#
+# expect:
+#   contains:  chuỗi phải xuất hiện (không phân biệt hoa thường, bỏ qua định dạng)
+#   headings:  chuỗi phải nằm trong một dòng tiêu đề (#, ##, ...)
+#   tables:    số bảng tối thiểu (<table> hoặc bảng Markdown)
+#   formulas:  số công thức tối thiểu ($...$ hoặc $$...$$)
+#   images:    số hình tối thiểu được cắt ra
+#
+# Ví dụ (thay bằng trang thật sau khi chọn ở Giai đoạn 0):
+pages: []
+#  - page: 57
+#    kind: table
+#    expect:
+#      contains: ["Inherent risk", "Control risk"]
+#      tables: 1
+#  - page: 112
+#    kind: diagram
+#    expect:
+#      images: 1
+#  - page: 230
+#    kind: formula
+#    expect:
+#      formulas: 1
+#  - page: 15
+#    kind: key term
+#    expect:
+#      contains: ["Key term"]
+#      headings: ["Audit evidence"]

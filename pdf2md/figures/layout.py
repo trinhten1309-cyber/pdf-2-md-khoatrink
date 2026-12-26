@@ -21,6 +21,7 @@ from ..textfix import split_joined_words, vocabulary
 
 NOTES_X = 272          # slide có cột "Your Notes" bên phải từ x≈274 pt
 HEADER_Y = 30          # dòng đầu trang (tên chương + số trang)
+TITLE_Y = 64           # tên chương và tên mục lớn của slide nằm trên mức này
 MIN_FILL = 0.45        # tỉ lệ ô có nội dung tối thiểu của lưới
 MAX_FREE_IN_REGION = 1  # khối chữ nằm ngoài khung nhưng trong vùng sơ đồ: nhiều hơn → sơ đồ tự do
 
@@ -357,7 +358,8 @@ def _path_d(items) -> str:
             cur = q
         elif k == "re":
             r = it[1]
-            d.append(f"M{r.x0:.0f} {r.y0:.0f}H{r.x1:.0f}V{r.y1:.0f}H{r.x0:.0f}Z")
+            n = 1 if min(r.width, r.height) < 1.5 else 0  # đường kẻ là khung mảnh: làm tròn số nguyên thì mất nét
+            d.append(f"M{r.x0:.{n}f} {r.y0:.{n}f}H{r.x1:.{n}f}V{r.y1:.{n}f}H{r.x0:.{n}f}Z")
             cur = None
         elif k == "qu":
             q = it[1]
@@ -439,10 +441,11 @@ def _reading_order(items: list) -> list:
 
 
 def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None = None,
-                   lost_rect=None) -> dict:
+                   lost_rect=None, rebuilt: bool = False) -> dict:
     """SVG đúng tỉ lệ cho phần sơ đồ của trang. Vùng sơ đồ = các nét vẽ (trừ đầu trang, thanh tiêu đề mục,
     cột ghi chú) + khối chữ nằm trong/sát vùng đó + khối chữ chưa có trong Markdown của trang.
-    `lost_rect`: vùng chữ engine bỏ sót (bảng không kẻ khung, p571) — dùng làm vùng sơ đồ dù ít nét vẽ."""
+    `lost_rect`: vùng chữ engine bỏ sót (bảng không kẻ khung, p571) — dùng làm vùng sơ đồ dù ít nét vẽ.
+    `rebuilt`: trang dựng lại bảng engine đọc hỏng — không kéo tên chương/mục ở đầu slide vào hình."""
     import pymupdf as fitz
     raw = ppg.extract_words()
     has_notes = any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in raw)
@@ -514,6 +517,8 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
                     keep.append(True)
             continue
         key = _known(text)
+        if rebuilt and br.y1 <= TITLE_Y and any(key in h for h in book_headings or ()):
+            continue
         if key and (key in headings or any(
                 no in bare_headings.get(key, ()) and abs(n["top"] - b[0]["top"]) < 6 and 0 <= b[0]["x0"] - n["x1"] < 80
                 for n, no in badges)):
@@ -554,7 +559,10 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
         region |= r["rect"]
     shapes = []
     for dr in drawings:
-        if not dr["rect"].intersects(region):
+        # đường kẻ ngang/dọc có bề dày 0 → rect "rỗng", intersects() luôn False: nới ra để giữ gạch chân cột số, chữ T
+        if not (dr["rect"] + (-0.5, -0.5, 0.5, 0.5)).intersects(region):
+            continue
+        if dr["rect"].is_empty and _is_white(dr.get("color")):  # vạch trắng ngăn các ô màu (p1343): nền đã trắng
             continue
         d = _path_d(dr["items"])
         if not d:
@@ -668,7 +676,8 @@ def good_layouts(work_dir: Path) -> dict[int, dict]:
 _LOST_NUM = re.compile(r"\d[\d,.]*\d")
 
 
-def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost: int = 4) -> dict[int, list]:
+def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost: int = 4,
+                      stripped: dict[int, str] | None = None) -> dict[int, list]:
     """Trang mà engine bỏ sót số liệu (bảng không kẻ khung MinerU không nhận, p571): ≥`min_lost` số (≥3 chữ số,
     không phải năm) của PDF và ≥30% số của trang không có trong chữ engine. Trả về vùng [x0, y0, x1, y1]
     bao các số bị sót (mở rộng hết bề ngang nội dung và lên 30pt để lấy nhãn hàng, tiêu đề cột)."""
@@ -679,17 +688,19 @@ def lost_number_rects(doc, pl, bodies: dict[int, str], skip: set[int], min_lost:
         nums = [n for n in _LOST_NUM.findall(doc[idx].get_text()) if len(re.sub(r"\D", "", n)) >= 3
                 and not re.fullmatch(r"(19|20)\d\d", n)]
         have = set(_LOST_NUM.findall(bodies[idx]))
-        if sum(n not in have for n in nums) < max(min_lost, 0.3 * len(nums)):
-            if (rect := _lost_label_rect(doc[idx], pl.pages[idx], bodies[idx])) is not None:
-                out[idx] = rect
-            pl.pages[idx].flush_cache()
-            continue
-        ws = [w for w in pl.pages[idx].extract_words() if w["top"] > HEADER_Y + 20
-              and (m := _LOST_NUM.search(w["text"])) and m.group() not in have and len(re.sub(r"\D", "", m.group())) >= 3]
+        ppage = pl.pages[idx]
+        ws = []
+        if sum(n not in have for n in nums) >= max(min_lost, 0.3 * len(nums)):
+            ws = [w for w in ppage.extract_words() if w["top"] > HEADER_Y + 20 and (m := _LOST_NUM.search(w["text"]))
+                  and m.group() not in have and len(re.sub(r"\D", "", m.group())) >= 3]
         if len(ws) >= min_lost:
-            x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in pl.pages[idx].extract_words()) \
+            x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in ppage.extract_words()) \
                 else doc[idx].rect.width
             out[idx] = [0, min(w["top"] for w in ws) - 30, x1, max(w["bottom"] for w in ws) + 2]
+        elif (rect := _lost_label_rect(doc[idx], ppage, bodies[idx])) is not None:
+            out[idx] = rect
+        elif (rect := _broken_table_rect(doc[idx], ppage, bodies[idx], (stripped or {}).get(idx, ""))) is not None:
+            out[idx] = rect
         pl.pages[idx].flush_cache()
     return out
 
@@ -721,6 +732,93 @@ def _lost_label_rect(page, ppage, body: str, min_lost: int = 2) -> list | None:
     x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in ppage.extract_words()) \
         else page.rect.width
     return [0, min(w["top"] for ws in labelled for w in ws) - 30, x1, max(w["bottom"] for ws in labelled for w in ws) + 2]
+
+
+_VALUE = re.compile(r"[($€£]*-?\d[\d,.·]*\)?%?|-|\(?[Xx]\)?")
+
+
+def _label_rows(words: list[dict]) -> list[tuple[str, list[dict], list[dict]]]:
+    """Hàng bảng số liệu trong lớp chữ PDF: (nhãn, các từ của hàng, các từ từ cột số đầu tiên trở đi). Nhãn là chữ ngắn
+    cách cột số ≥20pt (câu văn có số thì số nằm sát chữ)."""
+    rows: list[list[dict]] = []
+    for w in sorted(words, key=lambda w: (round(w["top"]), w["x0"])):
+        row = next((r for r in reversed(rows[-4:]) if abs(r[0]["top"] - w["top"]) < 2.5), None)
+        if row is None:
+            rows.append([w])
+        else:
+            row.append(w)
+    out = []
+    for ws in rows:
+        ws.sort(key=lambda w: w["x0"])
+        k = next((i for i, w in enumerate(ws) if _VALUE.fullmatch(w["text"])), len(ws))
+        label = " ".join(w["text"] for w in ws[:k])
+        if 0 < k <= 8 and k < len(ws) and re.search(r"[A-Za-z]{3}", label) and ws[k]["x0"] - ws[k - 1]["x1"] >= 20:
+            out.append((label, ws, ws[k:]))
+    return out
+
+
+def _broken_table_rect(page, ppage, body: str, stripped: str = "") -> list | None:
+    """Bảng số liệu engine đọc hỏng, đối chiếu với lớp chữ PDF. Một trong các dấu hiệu (đếm trên cả sách SBR, soát ảnh):
+    - ≥2 (và ≥30%) hàng có nhãn bị mất số — so số chứ không so nhãn (p1044 "(10)", "7", "(3)");
+    - một ô bảng chứa nhãn của ≥2 hàng, nên số lệch hàng (p1146, p880);
+    - ≥3 (và ≥6%) từ của trang không có trong chữ engine (p1049 mất hai cột);
+    - ≥2 từ của bảng không có trong PDF, tức OCR đọc sai (p1191 "iivestient inf Assuclate"). Quá nhiều từ như vậy thì
+      bảng là ảnh, lớp chữ không có nội dung để dựng lại (p850).
+    `stripped`: tiêu đề lặp đã bị bỏ khỏi chữ trang (không tính là mất). Trả vùng dựng lại bằng SVG: [x0, y0, x1, y1] bao các hàng có nhãn, [] nếu không có hàng nhãn (lấy theo nét vẽ)."""
+    # chữ đậm in chồng hai lần (p1181 "MMaajjoorr") chỉ tính một
+    words = ppage.dedupe_chars().extract_words(x_tolerance=1.5)
+    x1 = NOTES_X if any(w["text"].lower() == "notes" and w["x0"] > NOTES_X for w in words) else page.rect.width
+    words = [w for w in words if w["x0"] < x1 and w["top"] > HEADER_Y + 20]
+    if not words:
+        return None
+    rows = _label_rows(words)
+    plain = html.unescape(re.sub(r"<!--.*?-->|<[^>]+>", " ", body))
+    have = set(re.findall(r"\d+(?:[.,]\d+)*", plain))
+    numeric = [ws for _, ws, vals in rows if any(re.search(r"\d", w["text"]) for w in vals)]
+    no_number = [ws for _, ws, vals in rows
+                 if any(n not in have for w in vals for n in re.findall(r"\d+(?:[.,]\d+)*", w["text"]))]
+    broken = len(no_number) >= max(2, 0.3 * len(numeric))
+    tables = " ".join(re.findall(r"<table.*?</table>", body, re.S))
+    if not broken and tables:
+        labels = {_norm_text(label) for label, _, _ in rows}
+        for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tables, re.S):
+            c = _norm_text(html.unescape(re.sub(r"<[^>]+>", " ", cell)))
+            found = [x for x in labels if len(x) > 4 and x in c]
+            found = [x for x in found if not any(x != y and x in y for y in found)]
+            if len(found) >= 2 and sum(map(len, found)) >= 0.6 * len(c):  # ô dài chứa mẩu nhãn hai dòng (p877) thì không
+                broken = True
+                break
+    if not broken and tables:
+        text = _norm_text(plain) + _norm_text(stripped)
+        page_words = [w for w in words if w["top"] > 80 and len(_norm_text(w["text"])) >= 4
+                      and re.search(r"[A-Za-z]", w["text"])]
+        missing = sum(_norm_text(w["text"]) not in text for w in page_words)
+        broken = missing >= max(3, 0.06 * len(page_words))
+    if not broken and tables:
+        page_text = _norm_text("".join(w["text"] for w in words))
+        cell_words = re.findall(r"[A-Za-z]{4,}", html.unescape(re.sub(r"<[^>]+>", " ", tables)))
+        odd = [w for w in cell_words if w.lower() not in page_text]
+        broken = 2 <= len(odd) <= 0.2 * len(cell_words)
+    if not broken:
+        return None
+    if len(rows) < 2:
+        return []
+    ws = [w for _, r, _ in rows for w in r]
+    return [0, min(w["top"] for w in ws) - 30, x1, max(w["bottom"] for w in ws) + 6]  # +6: gạch chân dòng cuối
+
+
+def raster_data_figure(res, page_text: str, min_numbers: int = 3) -> bool:
+    """Biểu đồ/bảng là ảnh nằm trong slide: ≥`min_numbers` số trong nội dung đã chuyển không có ở lớp chữ PDF. Bản clone
+    (chỉ có nét và chữ PDF) không chứa số liệu đó nên không được thay chỗ hình (p1306: chỉ còn khung "Exhibit 7").
+    Chỉ xét chữ trong ô bảng, không xét thuộc tính HTML hay cú pháp Mermaid."""
+    from .types import CHART, CONVERTED, TABLE
+
+    if res.status != CONVERTED or res.kind not in (CHART, TABLE):
+        return False
+    cells = re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", res.output, re.S)
+    num = r"\d+(?:[.,]\d+)*"
+    have = set(re.findall(num, page_text))
+    return len({n for c in cells for n in re.findall(num, re.sub(r"<[^>]+>", " ", c))} - have) >= min_numbers
 
 
 def _norm_text(s: str) -> str:
@@ -843,13 +941,18 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
             vfile.write_text(json.dumps(sorted(vector)), encoding="utf-8")
         print(f"Sơ đồ vector không qua bước hình: {len(vector)} trang", flush=True)
         pages = sorted(set(pages) | vector)
+    stripped: dict[int, str] = {}
+    tsv = work_dir / "stripped_lines.tsv"
+    for ln in tsv.read_text(encoding="utf-8").splitlines() if tsv.exists() else ():
+        no, _, text = ln.partition("\t")
+        stripped[int(no) - 1] = stripped.get(int(no) - 1, "") + " " + text
     lost: dict[int, list] = {}
     if lcfg.get("lost_tables", True):
         lfile = ldir / "lost_tables.json"
         if lfile.exists() and not lcfg.get("redo"):
             lost = {int(k): v for k, v in json.loads(lfile.read_text(encoding="utf-8")).items()}
         else:
-            lost = lost_number_rects(doc, pl, bodies, set(pages) | set(page_kinds) | scanned)
+            lost = lost_number_rects(doc, pl, bodies, set(pages) | set(page_kinds) | scanned, stripped=stripped)
             lfile.write_text(json.dumps(lost), encoding="utf-8")
         print(f"Bảng engine bỏ sót (dựng lại từ chữ PDF): {len(lost)} trang", flush=True)
         vector |= set(lost)
@@ -860,7 +963,17 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
     todo = [p for p in pages if p not in done or lcfg.get("redo")]
     ok = 0
     for idx in todo:
+        raster = [f.id for f in figures if f.page == idx and (res := results.get(f.id)) is not None
+                  and raster_data_figure(res, doc[idx].get_text())]
+        if raster:
+            done[idx] = {"status": "rejected", "html": None, "kind": None, "info": "", "source": "figure",
+                         "reasons": [f"số liệu nằm trong ảnh, giữ bản chuyển của hình: {', '.join(raster)}"]}
+            (ldir / f"{idx}.json").write_text(json.dumps(done[idx], ensure_ascii=False, indent=1), encoding="utf-8")
+            continue
         known = re.sub(r"<!-- pdf2md:figure \S+ -->", " ", bodies.get(idx, ""))
+        if idx in lost:  # bảng engine đọc hỏng sẽ bị bỏ: chữ chỉ có trong bảng đó phải vào SVG (p651, p1191)
+            known = re.sub(r"<table.*?</table>", " ", known, flags=re.S)
+        heads = book_headings | ({_known(stripped.get(idx, ""))} if idx in lost else set())
         # Sơ đồ: SVG trước (đúng tỉ lệ slide). Trang chỉ có bảng số liệu: bảng HTML trước (giữ hàng/cột).
         order = ["table", "svg"] if (page_kinds.get(idx) == {TABLE} or lcfg.get("prefer") == "table") else ["svg", "table"]
         if not lcfg.get("svg", True):
@@ -868,8 +981,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         try:
             why: list[str] = []
             for kind in order:
-                lrect = pymupdf.Rect(lost[idx]) if idx in lost else None
-                r = (svg_clone_page(doc[idx], pl.pages[idx], known, book_headings, lrect) if kind == "svg"
+                lrect = pymupdf.Rect(lost[idx]) if lost.get(idx) else None
+                r = (svg_clone_page(doc[idx], pl.pages[idx], known, heads, lrect, idx in lost) if kind == "svg"
                      else clone_page(doc[idx], pl.pages[idx], known))
                 r["kind"] = kind
                 r["reasons"] = why + r["reasons"]
@@ -884,6 +997,8 @@ def process_layouts(cfg: dict, figures, results, output_dir: Path, work_dir: Pat
         rec = {"status": "converted" if r["accepted"] else "rejected", "html": r["html"] if r["accepted"] else None,
                "kind": r.get("kind"), "info": r["info"], "reasons": r["reasons"],
                "source": "vector" if idx in vector else "figure"}
+        if idx in lost:
+            rec["rebuilt"] = True  # bảng engine đọc hỏng: bước render bỏ bảng cũ dù chữ không khớp hết
         if r["accepted"] and r.get("outside"):
             rec["outside"] = r["outside"]
         if r["accepted"]:

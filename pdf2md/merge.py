@@ -43,7 +43,7 @@ def _plain_context(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _fix_joined_words(pages: list[Page], pdf: str) -> None:
+def _fix_joined_words(pages: list[Page], pdf: str, removed: list[tuple[int, str]] = ()) -> None:
     """Tách chữ bị engine nối liền, đối chiếu với lớp chữ của từng trang PDF (nếu có)."""
     from .figures.convert import PageTexts
     from .textfix import split_joined_words, vocabulary
@@ -57,10 +57,10 @@ def _fix_joined_words(pages: list[Page], pdf: str) -> None:
         if pt and pt[2].strip():
             p.text = split_joined_words(p.text, vocabulary(pt[2]))
     try:  # phân số xếp chồng bị trải phẳng ("x 612" → "x 6/12")
-        import fitz
+        import pymupdf
 
         from .fractions import fix_fractions, page_fractions
-        doc = fitz.open(pdf)
+        doc = pymupdf.open(pdf)
     except Exception:  # noqa: BLE001
         return
     for p in pages:
@@ -68,6 +68,10 @@ def _fix_joined_words(pages: list[Page], pdf: str) -> None:
             fr = page_fractions(doc[p.index])
             if fr:
                 p.text = fix_fractions(p.text, fr)
+    from .textgaps import fill_text_gaps
+    n = fill_text_gaps(pages, pdf, doc, removed)
+    if n:
+        print(f"Chèn {n} dòng chữ engine bỏ sót (lấy từ lớp chữ PDF)", flush=True)
 
 
 def _fill_ocr_gaps(pages: list[Page], cfg: dict, work_dir: Path) -> None:
@@ -154,7 +158,7 @@ def collect(batch_dirs: list[Path], output_dir: Path, work_dir: Path, cfg: dict)
         print(f"Đã xoá {len(removed)} dòng header/footer/số trang (xem _work/stripped_lines.tsv)", flush=True)
 
     if pcfg.get("fix_joined_words", True) and cfg.get("input_pdf"):
-        _fix_joined_words(pages, cfg["input_pdf"])
+        _fix_joined_words(pages, cfg["input_pdf"], removed)
 
     if cfg.get("ocr_fill", {}).get("enabled", True):
         _fill_ocr_gaps(pages, cfg, work_dir)
@@ -283,7 +287,7 @@ def _norm(text: str) -> str:
 
 
 def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: bool = False,
-                      outside: list[str] | None = None) -> str:
+                      outside: list[str] | None = None, rebuilt: bool = False) -> str:
     """Bỏ các dòng chữ của engine mà sơ đồ clone (SVG/bảng) đã chứa — tránh nội dung sơ đồ hiện hai lần
     (một lần trải phẳng, một lần trong hình). Giữ tiêu đề, dấu hình, dấu trang và chữ nằm ngoài sơ đồ.
 
@@ -292,11 +296,13 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
     `mark`: chèn vào chỗ dòng đầu tiên bị bỏ (vị trí sơ đồ trong trang), hoặc cuối trang nếu không bỏ dòng nào.
     `bag`: bảng dựng từ OCR — engine trải bảng theo thứ tự khác ("Intangible assets 23 388 Current assets…"), nên
     dòng có mọi từ/số đều nằm trong bảng cũng bị bỏ.
+    `rebuilt`: bản clone dựng lại bảng engine đọc hỏng — bỏ bảng cũ khi ≥60% từ/số của nó có trong bản clone (phần
+    còn lại là chữ OCR sai), và bỏ dòng chỉ gồm từ/số của bảng như `bag`.
     `outside`: các dòng chữ PDF nằm ngoài bản clone — dòng Markdown trùng chúng luôn được giữ."""
     target = _norm(clone_html)
     out_text = "".join(_norm(t) for t in outside or ())  # nối liền: đoạn nhiều dòng PDF vẫn khớp
     clone_words = set(re.findall(r"[a-z0-9]+", re.sub(r"<[^>]+>", " ", clone_html).lower()))
-    table_words = clone_words if bag else set()
+    table_words = clone_words if bag or rebuilt else set()
     text_words = set(re.findall(r"[a-z0-9]+", " ".join(re.findall(r">([^<]+)<", clone_html)).lower()))
     groups = {_norm(g) for g in re.findall(r"<g>(.*?)</g>|<text[^>]*>(.*?)</text>", clone_html)
               for g in g if g}  # chữ từng ô/dòng của bản clone
@@ -344,6 +350,10 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
             drop()
             dropped_prev = True
             continue
+        if rebuilt and s.startswith("<table") and toks and sum(t in clone_words for t in toks) >= 0.6 * len(toks):
+            drop()
+            dropped_prev = True
+            continue
         if len(words) >= 3:
             pairs = [a + b for a, b in zip(words, words[1:])]
             hits = sum(p in target for p in pairs)
@@ -369,7 +379,8 @@ def strip_cloned_text(body: str, clone_html: str, mark: str | None = None, bag: 
 
 
 def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] | None = None,
-                        bags: set[int] | None = None, outside: dict[int, list[str]] | None = None) -> str:
+                        bags: set[int] | None = None, outside: dict[int, list[str]] | None = None,
+                        rebuilt: set[int] | None = None) -> str:
     marks = marks or {}
     outside = outside or {}
     bags = bags or set()
@@ -378,7 +389,7 @@ def _strip_layout_pages(raw: str, pages: dict[int, str], marks: dict[int, str] |
         idx = int(parts[i])
         if idx in pages:
             parts[i + 1] = strip_cloned_text(parts[i + 1], pages[idx], marks.get(idx), idx in bags,
-                                              outside.get(idx))
+                                              outside.get(idx), idx in (rebuilt or ()))
     out = [parts[0]]
     for i in range(1, len(parts) - 1, 2):
         out += [PAGE_MARK.format(parts[i]), parts[i + 1]]
@@ -410,7 +421,8 @@ def render(work_dir: Path, output_dir: Path, cfg: dict, results: dict[str, Figur
         raw = _strip_layout_pages(raw, {p: layouts[p]["html"] for p in set(layout_fig) | vector},
                                   {p: vmark.format(p) for p in vector},
                                   {p for p in vector if layouts[p].get("source") == "scan" and layouts[p].get("kind") == "table"},
-                                  {p: layouts[p].get("outside") or [] for p in set(layout_fig) | vector})
+                                  {p: layouts[p].get("outside") or [] for p in set(layout_fig) | vector},
+                                  {p for p in vector if layouts[p].get("rebuilt")})
         for p in vector:
             raw = raw.replace(vmark.format(p), layouts[p]["html"] + "\n\n"
                               + original_block(layouts[p].get("image") or "", f"slide PDF p.{p + 1}"), 1)

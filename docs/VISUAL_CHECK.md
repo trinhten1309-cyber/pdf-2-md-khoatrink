@@ -277,11 +277,31 @@ Cả sách bỏ thêm 36 đoạn lặp; soát ảnh 8 trang (p157, p185, p677, p
 Đã sửa trong code (có test): phân số chồng có số mũ (p697), bảng engine mất nhãn hàng dựng lại bằng SVG (p1002),
 đoạn văn lặp cạnh SVG khi chữ căn đều (36 đoạn cả sách), đầu ra VLM rỗng (p1374), cùng các lỗi ở đợt 4–5.
 
-Còn mở:
+Còn mở lúc đó (đã sửa 2026-12-26, xem mục dưới):
 - Bảng mất số hoặc nhãn: p1044, p598 (bảng hưu trí), p1146 (nhãn dính một ô), p1049 (bảng tổng quan, engine có `<table` nên bỏ qua bước sơ đồ vector).
 - Tài khoản chữ T rối (p1191); MinerU bỏ sót dòng trên trang có lớp chữ (p1230).
 - Clone bố cục thay mất hình đã chuyển tốt (p1306).
 - Lỗi Nhỏ hay gặp: số thứ tự trên hình rơi lẻ hay mất, bảng trải phẳng thành dòng, tiêu đề lặp hoặc sai chỗ.
+
+## Sửa các trang Sai còn mở (2026-12-26)
+
+Dựng lại cả sách trên CPU (collect + layout + render) từ output `pdf2md-out-sbr` và `pdf2md-sbr-gpu-figures4`, so bản
+trước với bản sau. Đã xem ảnh mọi trang bị quy tắc bảng tác động.
+
+| Trang | Kết quả | Cách sửa |
+|---|---|---|
+| p1306 | Sai → Đúng | `raster_data_figure`: biểu đồ/bảng có ≥3 số không có ở lớp chữ PDF là ảnh → giữ bản chuyển, không cho bản clone thay. Cả sách chỉ có trang này. |
+| p1044, p598 | Sai → Đúng | `_broken_table_rect`: so số của hàng có nhãn với chữ engine. |
+| p1146 | Sai → Đúng | Một ô bảng chứa nhãn của ≥2 hàng → dựng lại. |
+| p1049 | Sai → Đúng | Trang có bảng mà mất ≥6% từ → dựng lại. "I. Introduction" nằm trên sơ đồ, ô của nó để trống (Nhỏ). |
+| p1191 | Sai → Đúng | Bảng có từ không có trong PDF → dựng lại, đủ kẻ chữ T. |
+| p1230 | Sai → Nhỏ | `textgaps.py` chèn lại (i), (ii). Năm gạch đầu dòng vẫn dính một dòng. |
+
+- Quy tắc bảng dựng lại 37 trang (trước đây 5), không trang nào bị bắt nhầm bảng đang đúng về số; p877 chỉ sai vài ký
+  tự. Nhiều trang chưa từng soát bị lệch số thật: p880, p882, p949, p1155 (số sang hàng khác), p1040, p1232 (mất số).
+- `textgaps.py` chèn 5 dòng trên 4 trang (p658, p1206, p1230, p1232).
+- SVG trước đây bỏ mọi đường kẻ ngang/dọc (rect bề dày 0): 74 trang có lại đường kẻ bảng, gạch chân, đường nối.
+- Còn mở: p658 vẫn mất 10, (12), 87 và 300 của bảng thuế (số trùng với số trong đoạn văn nên không đủ ngưỡng).
 
 ## Thử PDF ảnh giả lập (2026-12-21, code 350ed74, Kaggle T4, `ocr: auto`)
 

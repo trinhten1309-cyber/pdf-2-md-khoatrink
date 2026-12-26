@@ -218,7 +218,7 @@ def _grid(cells: list[dict], tol_y: float, tol_x: float = 7) -> tuple[str | None
             for j in range(c["span"][2], c["span"][3]):
                 grid[(i, j)] = c
     nrows, ncols = len(keep_r), len(keep_c)
-    rows, used = [], 0
+    rows = []
     for i in range(nrows):
         tds = []
         for j in range(ncols):
@@ -408,7 +408,7 @@ def _text_blocks(ppg, x_max: float) -> list[list[dict]]:
             lines.append({"top": w["top"], "x0": w["x0"], "x1": w["x1"], "bottom": w["bottom"], "words": [w],
                           "size": w["size"]})
     blocks: list[list[dict]] = []
-    for ln in sorted(lines, key=lambda l: (l["top"], l["x0"])):
+    for ln in sorted(lines, key=lambda ln: (ln["top"], ln["x0"])):
         for b in blocks:
             last = b[-1]
             if (0 <= ln["top"] - last["bottom"] < 0.8 * ln["size"] and ln["x0"] < last["x1"] + 5
@@ -492,8 +492,8 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
                 bare_headings.setdefault(_known(title), set()).add(m.group(1) or m.group(2))
     headings.discard("")
     bare_headings.pop("", None)
-    lrect = lambda l: fitz.Rect(l["x0"], l["top"], l["x1"], l["bottom"])  # noqa: E731
-    line_text = lambda l: " ".join(w["text"] for w in l["words"])  # noqa: E731
+    lrect = lambda ln: fitz.Rect(ln["x0"], ln["top"], ln["x1"], ln["bottom"])  # noqa: E731
+    line_text = lambda ln: " ".join(w["text"] for w in ln["words"])  # noqa: E731
     cands, keep = [], []
     all_blocks = _text_blocks(ppg, x_max)
     badges = [(b[0], m.group(1)) for b in all_blocks
@@ -501,16 +501,16 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
     # Ô số xếp thành cột (danh sách 1…5 của sơ đồ p869) không phải số mục.
     badges = [(n, no) for n, no in badges if sum(abs(n2["x0"] - n["x0"]) < 4 for n2, _ in badges) < 3]
     for b in all_blocks:
-        br = fitz.Rect(min(l["x0"] for l in b), b[0]["top"], max(l["x1"] for l in b), b[-1]["bottom"])
-        text = " ".join(w["text"] for l in b for w in l["words"])
+        br = fitz.Rect(min(ln["x0"] for ln in b), b[0]["top"], max(ln["x1"] for ln in b), b[-1]["bottom"])
+        text = " ".join(w["text"] for ln in b for w in ln["words"])
         if any(br.intersects(x) for x in bars):
             # Tiêu đề mục trên thanh: chỉ giữ dòng engine bỏ sót (p964 "2.1 Reclassification adjustments"); xét
             # từng dòng vì tên chương 2 dòng có thể dính vào khối của thanh ngay dưới (p103 "OF REVENUE").
-            for l in b:
-                k = _known(line_text(l))
+            for ln in b:
+                k = _known(line_text(ln))
                 in_heads = any(h.endswith(k) for h in book_headings or ()) if len(k) >= 6 else k in (book_headings or ())
                 if k not in known and not in_heads:
-                    cands.append((lrect(l), [l]))
+                    cands.append((lrect(ln), [ln]))
                     keep.append(True)
             continue
         key = _known(text)
@@ -536,12 +536,12 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
     changed = True
     while changed:
         changed = False
-        for i, (br, b) in enumerate(cands):
+        for i, (_, b) in enumerate(cands):
             if keep[i]:
                 continue
-            for j, (br2, b2) in enumerate(cands):
-                if keep[j] and any(abs(l["top"] - l2["top"]) < 1.5 and min(abs(l["x0"] - l2["x1"]), abs(l2["x0"] - l["x1"]))
-                                   < 3 * l["size"] for l in b for l2 in b2):
+            for j, (_, b2) in enumerate(cands):
+                if keep[j] and any(abs(ln["top"] - ln2["top"]) < 1.5 and min(abs(ln["x0"] - ln2["x1"]), abs(ln2["x0"] - ln["x1"]))
+                                   < 3 * ln["size"] for ln in b for ln2 in b2):
                     keep[i] = changed = True
                     break
     blocks = [c for c, k in zip(cands, keep) if k]
@@ -593,7 +593,7 @@ def svg_clone_page(pg, ppg, known_text: str = "", book_headings: set[str] | None
            + "".join(shapes) + '<g fill="#111">' + "".join(texts) + "</g></svg>")
     res.update(accepted=True, html=svg, info=f"SVG {len(drawings)} nét, {len(blocks)} khối chữ, {len(svg)} ký tự")
     # Chữ trang nằm ngoài SVG: bước render giữ các dòng này dù SVG có cùng chữ (p178 "• Cost model" trên sơ đồ).
-    res["outside"] = [line_text(l) for (_, b), k in zip(cands, keep) if not k for l in b]
+    res["outside"] = [line_text(ln) for (_, b), k in zip(cands, keep) if not k for ln in b]
     return res
 
 

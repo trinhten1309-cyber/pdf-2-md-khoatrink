@@ -32,7 +32,7 @@ Chạy miễn phí bằng model mở trên **Kaggle (2× T4)**.
 ## Dùng nhanh
 
 ```bash
-pip install -e ".[marker,vlm,signals]"
+pip install -e ".[mineru,vlm,signals,layout]"
 ```
 
 ```bash

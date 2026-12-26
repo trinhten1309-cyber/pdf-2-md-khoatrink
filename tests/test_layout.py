@@ -9,7 +9,6 @@ pytest.importorskip("reportlab")
 
 
 def make_pdf(path):
-    from reportlab.lib.pagesizes import landscape
     from reportlab.pdfgen import canvas
 
     W, H = 453.48, 306.12

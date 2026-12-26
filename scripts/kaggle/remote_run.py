@@ -226,11 +226,13 @@ def main() -> None:
 
     t = time.time()
     py = sys.executable
-    engine = (PARAMS.get("config") or {}).get("engine", "marker")
+    engine = (PARAMS.get("config") or {}).get("engine", "mineru")  # như config.yaml
     if engine == "marker":
         sh(f'{py} -m pip install -q "marker-pdf==1.10.2"')
     else:
         sh(f"{py} -m pip install -q pypdfium2")
+    if engine == "mineru" and not any(s.startswith("mineru") for s in PARAMS.get("pip") or []):
+        sh(f'{py} -m pip install -q "mineru[core]>=2.6,<3"')
     if PARAMS.get("publish_dataset") or PARAMS.get("input_dataset"):
         sh(f'{py} -m pip install -q "kaggle==2.2.5"')
     for spec in PARAMS.get("pip") or []:

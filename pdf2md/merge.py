@@ -20,11 +20,12 @@ from .engines.base import PAGE_MARK, PAGE_MARK_RE, read_blocks
 from .figures.convert import clean_html
 from .figures.types import CALLOUT, CHART, CONVERTED, DECOR, DESCRIBED, DIAGRAM, PHOTO, TABLE, Figure, FigureResult
 
-LAYOUT_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
 from .pages import (Page, dedupe_headings, join_pages, level_headings_by_numbering, normalize_headings,
                     page_marker, process_pages, split_pages)
 from .photos import image_link, original_block, render_photo
 from .textfix import bullet_lists
+
+LAYOUT_KINDS = {DIAGRAM, CHART, TABLE, CALLOUT}
 
 FIG_TOKEN = "<!-- pdf2md:figure {} -->"
 FIG_TOKEN_RE = re.compile(r"<!-- pdf2md:figure (\S+) -->")

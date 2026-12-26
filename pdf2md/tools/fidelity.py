@@ -70,7 +70,7 @@ def report(rows: list[dict], page_label=lambda i: str(i + 1)) -> str:
     covered = sum(r["coverage"] * r["words"] for r in rows)
     bad = sorted((r for r in rows if r["coverage"] < 0.9 or r["invented"]),
                  key=lambda r: (r["coverage"] - 0.05 * len(r["invented"])))
-    lines = [f"# Độ trung thực so với lớp chữ PDF", "",
+    lines = ["# Độ trung thực so với lớp chữ PDF", "",
              f"- Độ phủ chữ toàn bộ: **{covered / total:.1%}** ({len(rows)} trang)" if total else "- Không có chữ",
              f"- Số con số không có trong PDF: **{sum(len(r['invented']) for r in rows)}**",
              f"- Trang cần soát (độ phủ < 90% hoặc có số lạ): **{len(bad)}**", "",

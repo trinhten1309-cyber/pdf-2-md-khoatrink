@@ -1,3 +1,5 @@
+import pytest
+
 from pdf2md.fractions import fix_fractions
 
 
@@ -19,7 +21,7 @@ def test_fix_fractions_needs_operator_before():
 
 
 def test_formula_fraction_with_an_exponent_is_rebuilt():
-    import pymupdf
+    pymupdf = pytest.importorskip("pymupdf")
 
     from pdf2md.fractions import page_fractions
 
